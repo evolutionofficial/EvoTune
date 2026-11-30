@@ -798,6 +798,20 @@ html[data-lite] #dTop{background:rgba(21,17,14,.88)!important}
 #tune.locked #tnConf{color:#7ddc8a}
 #tune[data-mode=vocal] #tnLock:disabled{opacity:.4}
 #tune.held #tnConf{opacity:.45}
+#tnSpB{background:var(--card);color:var(--fg);border:1px solid var(--ln)}
+#tnSpBg{position:absolute;inset:0;background:rgba(0,0,0,.55);z-index:5}
+#tnSp{position:absolute;left:0;right:0;bottom:0;z-index:6;background:var(--card);border-top:1px solid var(--ln);border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
+#tnSp[hidden],#tnSpBg[hidden]{display:none}
+#tnSp h3{margin:0;font-size:17px}
+.tnSpM{display:flex;gap:8px}
+.tnSpM button{flex:1;display:flex;flex-direction:column;gap:4px;align-items:center;padding:10px 6px;border-radius:12px;border:1px solid var(--ln);background:var(--bg);color:var(--fg);font:600 15px/1.1 inherit}
+.tnSpM button small{font-weight:400;font-size:11px;color:var(--mut)}
+.tnSpM button.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.tnSpC{display:none;gap:6px}
+#tnSp[data-s=custom] .tnSpC{display:flex}
+.tnSpC button{flex:1;padding:12px 0;border-radius:10px;border:1px solid var(--ln);background:var(--bg);color:var(--fg);font:700 16px/1 inherit}
+.tnSpC button small{display:block;font-weight:400;font-size:10px;color:var(--mut);margin-top:4px}
+.tnSpP{font-size:15px;color:var(--mut);text-align:center;letter-spacing:.02em}
 </style>
 </head>
 <body>
@@ -813,7 +827,15 @@ html[data-lite] #dTop{background:rgba(21,17,14,.88)!important}
     <div id="tnCents"></div>
     <div id="tnMsg">Starting the microphone…</div>
   </div>
-  <div id="tnBar"><button id="tnLock" class="pill" type="button" disabled>Lock</button><label id="tnHoldL">Hold <select id="tnHold"><option value="0">Off</option><option value="3000" selected>3 s</option><option value="5000">5 s</option></select></label><label id="tnRefL">A4 <select id="tnRef"><option>432</option><option selected>440</option><option>442</option></select> Hz</label></div>
+  <div id="tnBar"><button id="tnLock" class="pill" type="button" disabled>Lock</button><button id="tnSpB" class="pill alt" type="button" aria-haspopup="dialog">C♯/D♭</button><label id="tnHoldL">Hold <select id="tnHold"><option value="0">Off</option><option value="3000" selected>3 s</option><option value="5000">5 s</option></select></label><label id="tnRefL">A4 <select id="tnRef"><option>432</option><option selected>440</option><option>442</option></select> Hz</label></div>
+  <div id="tnSpBg" hidden></div>
+  <div id="tnSp" role="dialog" aria-label="Accidentals" hidden>
+    <h3>Accidentals</h3>
+    <div class="tnSpM" id="tnSpM"><button data-s="sharp" type="button">Sharps<small>C# D# F# G# A#</small></button><button data-s="flat" type="button">Flats<small>Db Eb Gb Ab Bb</small></button><button data-s="custom" type="button">Custom<small>choose each</small></button></div>
+    <div class="tnSpC" id="tnSpC"></div>
+    <div class="tnSpP" id="tnSpP"></div>
+    <button id="tnSpX" class="pill" type="button">Done</button>
+  </div>
 </section>
 
 <section id="list" class="v on">

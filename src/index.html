@@ -32,7 +32,15 @@
     <div id="tnCents"></div>
     <div id="tnMsg">Starting the microphone…</div>
   </div>
-  <div id="tnBar"><button id="tnLock" class="pill" type="button" disabled>Lock</button><label id="tnHoldL">Hold <select id="tnHold"><option value="0">Off</option><option value="3000" selected>3 s</option><option value="5000">5 s</option></select></label><label id="tnRefL">A4 <select id="tnRef"><option>432</option><option selected>440</option><option>442</option></select> Hz</label></div>
+  <div id="tnBar"><button id="tnLock" class="pill" type="button" disabled>Lock</button><button id="tnSpB" class="pill alt" type="button" aria-haspopup="dialog">C♯/D♭</button><label id="tnHoldL">Hold <select id="tnHold"><option value="0">Off</option><option value="3000" selected>3 s</option><option value="5000">5 s</option></select></label><label id="tnRefL">A4 <select id="tnRef"><option>432</option><option selected>440</option><option>442</option></select> Hz</label></div>
+  <div id="tnSpBg" hidden></div>
+  <div id="tnSp" role="dialog" aria-label="Accidentals" hidden>
+    <h3>Accidentals</h3>
+    <div class="tnSpM" id="tnSpM"><button data-s="sharp" type="button">Sharps<small>C# D# F# G# A#</small></button><button data-s="flat" type="button">Flats<small>Db Eb Gb Ab Bb</small></button><button data-s="custom" type="button">Custom<small>choose each</small></button></div>
+    <div class="tnSpC" id="tnSpC"></div>
+    <div class="tnSpP" id="tnSpP"></div>
+    <button id="tnSpX" class="pill" type="button">Done</button>
+  </div>
 </section>
 
 <section id="list" class="v on">

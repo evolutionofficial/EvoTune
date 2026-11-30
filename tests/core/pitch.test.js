@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { detectPitch } from '../../src/core/pitch.js';
-import { nearestNote } from '../../src/core/notes.js';
+import { nearestNote, noteName } from '../../src/core/notes.js';
 
 const SR = 48000;
 const tone = (f, n = 4096, harm = [1, 0.5, 0.3]) => {
@@ -27,6 +27,14 @@ describe('detectPitch', () => {
   });
   it('names notes', () => {
     expect(nearestNote(440).name).toBe('A');
-    expect(nearestNote(277.18).name).toBe('Cis');
+    expect(nearestNote(277.18).name).toBe('C#');
+  });
+  it('spells accidentals as the user prefers', () => {
+    expect(nearestNote(277.18, 440, { mode: 'flat' }).name).toBe('Db');
+    const custom = { mode: 'custom', custom: { 1: '#', 3: 'b', 6: '#', 8: '#', 10: 'b' } };
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((p) => noteName(p, custom)).join(' '))
+      .toBe('C C# D Eb E F F# G G# A Bb B');
+    expect(noteName(10, { mode: 'flat' })).toBe('Bb');
+    expect(noteName(10)).toBe('A#');
   });
 });

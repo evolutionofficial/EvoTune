@@ -9,6 +9,22 @@
   const holdMs=()=>+$('#tnHold').value||0;
   try{const h=localStorage.getItem('evotune.hold');if(h!=null)$('#tnHold').value=h}catch(e){}
   $('#tnHold').onchange=()=>{try{localStorage.setItem('evotune.hold',$('#tnHold').value)}catch(e){}};
+  /* Accidental spelling preference: sharps, flats, or custom per note. Saved on this device. */
+  let SP={mode:'sharp',custom:{1:'#',3:'#',6:'#',8:'#',10:'#'}};
+  try{const j=JSON.parse(localStorage.getItem('evotune.spell')||'null');if(j&&j.mode)SP={mode:j.mode,custom:Object.assign(SP.custom,j.custom||{})}}catch(e){}
+  const spSave=()=>{try{localStorage.setItem('evotune.spell',JSON.stringify(SP))}catch(e){}};
+  const spDraw=()=>{
+    $('#tnSp').dataset.s=SP.mode;
+    document.querySelectorAll('#tnSpM button').forEach(b=>b.classList.toggle('on',b.dataset.s===SP.mode));
+    $('#tnSpC').innerHTML=[1,3,6,8,10].map(pc=>{const cur=ET.noteName(pc,SP);return '<button type="button" data-pc="'+pc+'">'+cur+'<small>'+ET.SHARP[pc]+' / '+ET.FLAT[pc]+'</small></button>'}).join('');
+    $('#tnSpP').textContent=[0,1,2,3,4,5,6,7,8,9,10,11].map(p=>ET.noteName(p,SP)).join('  ');
+    $('#tnSpB').textContent=SP.mode==='sharp'?'C♯':SP.mode==='flat'?'D♭':'C♯/D♭';
+  };
+  const spOpen=o=>{$('#tnSp').hidden=!o;$('#tnSpBg').hidden=!o;if(o)spDraw()};
+  $('#tnSpB').onclick=()=>spOpen(true);$('#tnSpX').onclick=$('#tnSpBg').onclick=()=>spOpen(false);
+  $('#tnSpM').onclick=e=>{const b=e.target.closest('button');if(!b)return;SP.mode=b.dataset.s;spSave();spDraw()};
+  $('#tnSpC').onclick=e=>{const b=e.target.closest('button');if(!b)return;const pc=+b.dataset.pc;SP.custom[pc]=SP.custom[pc]==='b'?'#':'b';SP.mode='custom';spSave();spDraw()};
+  spDraw();
   const msg=t=>{$('#tnMsg').textContent=t};
   const view=(n,cents,f)=>{
     const t=$('#tune');
@@ -37,7 +53,7 @@
     if(r){
       hist.push(r.freq);if(hist.length>3)hist.shift();
       const f=[...hist].sort((a,c)=>a-c)[hist.length>>1];       /* median of the last 3 readings */
-      const a4=+$('#tnRef').value||440,n=ET.nearestNote(f,a4);
+      const a4=+$('#tnRef').value||440,n=ET.nearestNote(f,a4,SP);
       lastGood=now;view(n,n.cents,f);msg('');
     }else if(now-lastGood>HOLD_MS){
       hist=[];
@@ -55,7 +71,7 @@
     lockBtn.textContent=st.status==='locked'?'Release':'Lock';lockBtn.disabled=st.midi==null;
     if(st.status!=='locked'&&st.midi!=null&&!r&&now-lastVoiced>Math.max(HOLD_MS,holdMs())){VT.release();return vocalView(null)}   /* held note expires */
     if(st.midi==null){vocalView(null);msg(loud?'Not sure yet…':'Listening…');return}
-    const n=ET.nearestNote(ET.midiToFreq(st.midi,a4),a4);
+    const n=ET.nearestNote(ET.midiToFreq(st.midi,a4),a4,SP);
     const held=st.status!=='locked'&&!r&&now-lastVoiced>HOLD_MS;
     vocalView(n,st);
     t.classList.toggle('held',held);

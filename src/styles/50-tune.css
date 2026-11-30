@@ -36,3 +36,17 @@
 #tune.locked #tnConf{color:#7ddc8a}
 #tune[data-mode=vocal] #tnLock:disabled{opacity:.4}
 #tune.held #tnConf{opacity:.45}
+#tnSpB{background:var(--card);color:var(--fg);border:1px solid var(--ln)}
+#tnSpBg{position:absolute;inset:0;background:rgba(0,0,0,.55);z-index:5}
+#tnSp{position:absolute;left:0;right:0;bottom:0;z-index:6;background:var(--card);border-top:1px solid var(--ln);border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
+#tnSp[hidden],#tnSpBg[hidden]{display:none}
+#tnSp h3{margin:0;font-size:17px}
+.tnSpM{display:flex;gap:8px}
+.tnSpM button{flex:1;display:flex;flex-direction:column;gap:4px;align-items:center;padding:10px 6px;border-radius:12px;border:1px solid var(--ln);background:var(--bg);color:var(--fg);font:600 15px/1.1 inherit}
+.tnSpM button small{font-weight:400;font-size:11px;color:var(--mut)}
+.tnSpM button.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.tnSpC{display:none;gap:6px}
+#tnSp[data-s=custom] .tnSpC{display:flex}
+.tnSpC button{flex:1;padding:12px 0;border-radius:10px;border:1px solid var(--ln);background:var(--bg);color:var(--fg);font:700 16px/1 inherit}
+.tnSpC button small{display:block;font-weight:400;font-size:10px;color:var(--mut);margin-top:4px}
+.tnSpP{font-size:15px;color:var(--mut);text-align:center;letter-spacing:.02em}
