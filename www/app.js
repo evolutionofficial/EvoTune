@@ -55,7 +55,80 @@ function detectPitch(buf, sr, opts = {}) {
 // Root-mean-square level, for the volume gate.
 function rms(buf) { let s = 0; for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i]; return Math.sqrt(s / buf.length); }
 
-return {NAMES,freqToMidi,midiToFreq,nearestNote,noteLabel,detectPitch,rms};
+// Vocal tracker: turns a stream of noisy pitch readings into one calm note.
+// Ignores vibrato and slides (it judges the centre of the last ~350 ms, not each frame), switches note only
+// after a clear, persistent move, and locks the first stable note until released.
+// update(tMs, midi|null, clarity) -> { status, midi, cents, confidence }
+//   status: 'listening' | 'unsure' | 'tracking' | 'locked'    confidence: 0..100
+const WIN = 350;            // ms of history
+const SWITCH_ST = 0.62;     // semitones beyond the current note's centre before a new note is considered
+const SWITCH_MS = 150;      // ...and it must hold for this long
+const FIRST_MS = 120;       // first note must hold this long
+const LOCK_MS = 400;        // auto-lock after the note was stable this long...
+const LOCK_CONF = 70;       // ...with at least this confidence
+
+const median = (a) => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
+
+function createVocalTracker(opts = {}) {
+  const autoLock = opts.autoLock !== false;
+  let win = [], cur = null, since = 0, cand = null, candSince = 0, stableSince = 0, locked = null, last = null;
+
+  const reset = () => { win = []; cur = null; cand = null; locked = null; last = null; };
+
+  function update(t, midi, clarity) {
+    win.push({ t, m: midi, c: clarity || 0 });
+    while (win.length && t - win[0].t > WIN) win.shift();
+    if (locked) return (last = { status: 'locked', midi: locked.midi, cents: locked.cents, confidence: locked.confidence });
+
+    const v = win.filter((f) => f.m != null);
+    const ratio = win.length ? v.length / win.length : 0;
+    if (v.length < 4 || ratio < 0.4) {
+      if (!v.length) { stableSince = 0; return (last = { status: cur != null ? 'unsure' : 'listening', midi: cur, cents: last ? last.cents : 0, confidence: 0 }); }
+      return (last = { status: 'unsure', midi: cur, cents: last ? last.cents : 0, confidence: Math.round(20 * ratio) });
+    }
+    const ms = v.map((f) => f.m), center = median(ms);
+    const h = v.length >> 1, d = Math.abs(median(ms.slice(0, h)) - median(ms.slice(h)));   // drift: slide vs vibrato
+    const sorted = [...ms].sort((a, b) => a - b), spread = sorted[Math.floor(sorted.length * 0.9)] - sorted[Math.floor(sorted.length * 0.1)];
+    const cm = v.reduce((s, f) => s + f.c, 0) / v.length;
+    let conf = cm * (1 - Math.min(1, d / 0.7)) * Math.min(1, ratio / 0.8) * (1 - Math.min(0.5, Math.max(0, spread - 1.2) / 2));
+    conf = Math.max(0, Math.min(1, conf));
+    const stable = d < 0.35 && ratio >= 0.6;
+
+    // choose the note, with hysteresis
+    const near = Math.round(center);
+    if (cur == null) {
+      if (stable && conf >= 0.5) {
+        if (cand !== near) { cand = near; candSince = t; }
+        if (t - candSince >= FIRST_MS) { cur = near; since = t; stableSince = t; }
+      } else cand = null;
+    } else if (near !== cur && Math.abs(center - cur) > SWITCH_ST) {
+      if (stable) {
+        if (cand !== near) { cand = near; candSince = t; }
+        if (t - candSince >= SWITCH_MS) { cur = near; since = t; stableSince = t; cand = null; }
+      } else { cand = null; stableSince = 0; }
+    } else { cand = null; if (stable && !stableSince) stableSince = t; if (!stable) stableSince = 0; }
+
+    const pct = Math.round(conf * 100);
+    if (cur == null) return (last = { status: 'unsure', midi: null, cents: 0, confidence: pct });
+    const cents = (center - cur) * 100;
+    const status = stable && conf >= 0.5 ? 'tracking' : 'unsure';
+    if (autoLock && status === 'tracking' && stableSince && t - stableSince >= LOCK_MS && pct >= LOCK_CONF) {
+      locked = { midi: cur, cents, confidence: pct };
+      return (last = { status: 'locked', ...locked });
+    }
+    return (last = { status, midi: cur, cents, confidence: pct });
+  }
+
+  return {
+    update,
+    release: reset,
+    lock() { if (cur != null && last) { locked = { midi: cur, cents: last.cents, confidence: last.confidence }; last = { status: 'locked', ...locked }; } },
+    get locked() { return !!locked },
+    get state() { return last },
+  };
+}
+
+return {NAMES,freqToMidi,midiToFreq,nearestNote,noteLabel,detectPitch,rms,createVocalTracker};
 })();
 /* ===== src/app/01-core.js ===== */
 const K='evolyric-v1',$=s=>document.querySelector(s);
@@ -2531,10 +2604,11 @@ const TuneMic=(()=>{
   return api;
 })();
 /* ===== src/app/51-tune-chromatic.js ===== */
-/* EvoTune: tuner screen (Chromatic mode). Detection maths lives in src/core (pitch.js, notes.js). */
+/* EvoTune: tuner screen (Chromatic and Vocal modes). Detection maths lives in src/core (pitch.js, notes.js, vocal.js). */
 (()=>{
   const $=s=>document.querySelector(s);
-  const MODE={chromatic:{minHz:40,maxHz:1500}};
+  const MODE={chromatic:{minHz:40,maxHz:1500},vocal:{minHz:70,maxHz:1100}};
+  const VT=ET.createVocalTracker();let lastVoiced=0;
   let mode='chromatic',raf=0,lastGood=0,hist=[],shown=false;
   const GAIN_MIN=0.0012,CLARITY=0.6,HOLD_MS=350;     /* very sensitive: speech and quiet singing count */
   let floor=0.003;                                    /* running estimate of the room noise level */
@@ -2565,6 +2639,7 @@ const TuneMic=(()=>{
     const now=performance.now(),lv=ET.rms(b),g=gate(lv);
     let r=null;
     if(lv>g){r=ET.detectPitch(b,TuneMic.sampleRate,MODE[mode]);if(r&&r.clarity<CLARITY)r=null}
+    if(mode==='vocal')return vocalFrame(now,r,lv>g);
     if(r){
       hist.push(r.freq);if(hist.length>3)hist.shift();
       const f=[...hist].sort((a,c)=>a-c)[hist.length>>1];       /* median of the last 3 readings */
@@ -2576,6 +2651,41 @@ const TuneMic=(()=>{
       else{view(null);msg(lv>g?'Not sure yet…':'Listening…')}
     }
   };
+  /* Vocal mode: one calm note, big confidence %, thin cents bar, Lock / Release. */
+  const vocalFrame=(now,r,loud)=>{
+    const a4=+$('#tnRef').value||440;
+    if(r)lastVoiced=now;
+    const st=VT.update(now,r?ET.freqToMidi(r.freq,a4):null,r?r.clarity:0);
+    const t=$('#tune'),lockBtn=$('#tnLock');
+    t.classList.toggle('locked',st.status==='locked');
+    lockBtn.textContent=st.status==='locked'?'Release':'Lock';lockBtn.disabled=st.midi==null;
+    if(st.status!=='locked'&&st.midi!=null&&!r&&now-lastVoiced>Math.max(HOLD_MS,holdMs())){VT.release();return vocalView(null)}   /* held note expires */
+    if(st.midi==null){vocalView(null);msg(loud?'Not sure yet…':'Listening…');return}
+    const n=ET.nearestNote(ET.midiToFreq(st.midi,a4),a4);
+    const held=st.status!=='locked'&&!r&&now-lastVoiced>HOLD_MS;
+    vocalView(n,st);
+    t.classList.toggle('held',held);
+    t.classList.toggle('ok',st.status==='tracking'&&Math.abs(st.cents)<=5||st.status==='locked');
+    msg(st.status==='locked'?'Locked. Tap Release for a new note.':held?'Held':st.status==='unsure'?'Not sure yet…':'');
+  };
+  const vocalView=(n,st)=>{
+    const t=$('#tune');t.classList.remove('held');shown=!!n;
+    if(!n){$('#tnName').textContent='–';$('#tnOct').textContent='';$('#tnConf').textContent='';$('#tnNeedle').style.opacity='.35';t.classList.remove('ok');return}
+    $('#tnName').textContent=n.name;$('#tnOct').textContent=n.octave;
+    $('#tnConf').textContent=st.confidence+'%';
+    const c=Math.max(-50,Math.min(50,st.cents));
+    $('#tnNeedle').style.left=(50+c)+'%';$('#tnNeedle').style.opacity='1';
+  };
+  const setMode=m=>{
+    if(m===mode)return;mode=m;VT.release();hist=[];view(null);vocalView(null);
+    $('#tune').dataset.mode=m;
+    document.querySelectorAll('#tnModes button').forEach(x=>{const on=x.dataset.m===m;x.classList.toggle('on',on);x.setAttribute('aria-selected',on)});
+    try{localStorage.setItem('evotune.mode',m)}catch(e){}
+  };
+  document.querySelectorAll('#tnModes button:not(:disabled)').forEach(x=>x.addEventListener('click',()=>setMode(x.dataset.m)));
+  $('#tnLock').onclick=()=>{if(VT.locked)VT.release();else VT.lock()};
+  $('#tune').dataset.mode='chromatic';
+  try{const m=localStorage.getItem('evotune.mode');if(m&&MODE[m])setMode(m)}catch(e){}
   /* The microphone starts by itself. If the browser blocks it, tapping the screen tries again. iOS also needs a
      touch before audio may run, so the first touch resumes it. */
   const begin=async()=>{

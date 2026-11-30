@@ -24,3 +24,15 @@
 #tnHold{background:var(--card);color:var(--fg);border:1px solid var(--ln);border-radius:8px;padding:6px}
 #tune.held #tnNote,#tune.held #tnHz,#tune.held #tnCents{opacity:.45}
 #tune.held #tnNeedle{opacity:.2}
+/* Vocal mode: big note, big confidence, thin cents bar, nothing else */
+#tnConf{display:none;font-size:min(20vw,96px);font-weight:700;line-height:1;color:var(--acc);font-variant-numeric:tabular-nums}
+#tnLock{display:none}
+#tune[data-mode=vocal] #tnConf{display:block}
+#tune[data-mode=vocal] #tnLock{display:inline-flex}
+#tune[data-mode=vocal] #tnHz,#tune[data-mode=vocal] #tnCents{display:none}
+#tune[data-mode=vocal] #tnName{font-size:min(30vw,150px)}
+#tune[data-mode=vocal] #tnMeter{height:6px}
+#tune[data-mode=vocal] #tnNeedle{height:14px;top:-4px;width:4px;margin-left:-2px}
+#tune.locked #tnConf{color:#7ddc8a}
+#tune[data-mode=vocal] #tnLock:disabled{opacity:.4}
+#tune.held #tnConf{opacity:.45}

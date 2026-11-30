@@ -786,21 +786,34 @@ html[data-lite] #dTop{background:rgba(21,17,14,.88)!important}
 #tnHold{background:var(--card);color:var(--fg);border:1px solid var(--ln);border-radius:8px;padding:6px}
 #tune.held #tnNote,#tune.held #tnHz,#tune.held #tnCents{opacity:.45}
 #tune.held #tnNeedle{opacity:.2}
+/* Vocal mode: big note, big confidence, thin cents bar, nothing else */
+#tnConf{display:none;font-size:min(20vw,96px);font-weight:700;line-height:1;color:var(--acc);font-variant-numeric:tabular-nums}
+#tnLock{display:none}
+#tune[data-mode=vocal] #tnConf{display:block}
+#tune[data-mode=vocal] #tnLock{display:inline-flex}
+#tune[data-mode=vocal] #tnHz,#tune[data-mode=vocal] #tnCents{display:none}
+#tune[data-mode=vocal] #tnName{font-size:min(30vw,150px)}
+#tune[data-mode=vocal] #tnMeter{height:6px}
+#tune[data-mode=vocal] #tnNeedle{height:14px;top:-4px;width:4px;margin-left:-2px}
+#tune.locked #tnConf{color:#7ddc8a}
+#tune[data-mode=vocal] #tnLock:disabled{opacity:.4}
+#tune.held #tnConf{opacity:.45}
 </style>
 </head>
 <body>
 
 <section id="tune" class="v">
   <div class="hd"><h1>EvoTune</h1><button class="ic" id="tnLib" type="button" aria-label="Library and settings">☰</button></div>
-  <div id="tnModes" role="tablist" aria-label="Mode"><button data-m="chromatic" class="on" type="button">Chromatic</button><button data-m="vocal" type="button" disabled>Vocal</button><button data-m="guitar" type="button" disabled>Guitar</button><button data-m="bass" type="button" disabled>Bass</button><button data-m="chord" type="button" disabled>Chord</button></div>
+  <div id="tnModes" role="tablist" aria-label="Mode"><button data-m="chromatic" class="on" type="button">Chromatic</button><button data-m="vocal" type="button">Vocal</button><button data-m="guitar" type="button" disabled>Guitar</button><button data-m="bass" type="button" disabled>Bass</button><button data-m="chord" type="button" disabled>Chord</button></div>
   <div id="tnBody">
     <div id="tnNote" aria-live="polite"><b id="tnName">–</b><sup id="tnOct"></sup></div>
+    <div id="tnConf" aria-label="Confidence"></div>
     <div id="tnHz"></div>
     <div id="tnMeter" aria-hidden="true"><i class="mid"></i><u id="tnNeedle"></u></div>
     <div id="tnCents"></div>
     <div id="tnMsg">Starting the microphone…</div>
   </div>
-  <div id="tnBar"><label id="tnHoldL">Hold <select id="tnHold"><option value="0">Off</option><option value="3000" selected>3 s</option><option value="5000">5 s</option></select></label><label id="tnRefL">A4 <select id="tnRef"><option>432</option><option selected>440</option><option>442</option></select> Hz</label></div>
+  <div id="tnBar"><button id="tnLock" class="pill" type="button" disabled>Lock</button><label id="tnHoldL">Hold <select id="tnHold"><option value="0">Off</option><option value="3000" selected>3 s</option><option value="5000">5 s</option></select></label><label id="tnRefL">A4 <select id="tnRef"><option>432</option><option selected>440</option><option>442</option></select> Hz</label></div>
 </section>
 
 <section id="list" class="v on">

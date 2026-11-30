@@ -1,7 +1,8 @@
-/* EvoTune: tuner screen (Chromatic mode). Detection maths lives in src/core (pitch.js, notes.js). */
+/* EvoTune: tuner screen (Chromatic and Vocal modes). Detection maths lives in src/core (pitch.js, notes.js, vocal.js). */
 (()=>{
   const $=s=>document.querySelector(s);
-  const MODE={chromatic:{minHz:40,maxHz:1500}};
+  const MODE={chromatic:{minHz:40,maxHz:1500},vocal:{minHz:70,maxHz:1100}};
+  const VT=ET.createVocalTracker();let lastVoiced=0;
   let mode='chromatic',raf=0,lastGood=0,hist=[],shown=false;
   const GAIN_MIN=0.0012,CLARITY=0.6,HOLD_MS=350;     /* very sensitive: speech and quiet singing count */
   let floor=0.003;                                    /* running estimate of the room noise level */
@@ -32,6 +33,7 @@
     const now=performance.now(),lv=ET.rms(b),g=gate(lv);
     let r=null;
     if(lv>g){r=ET.detectPitch(b,TuneMic.sampleRate,MODE[mode]);if(r&&r.clarity<CLARITY)r=null}
+    if(mode==='vocal')return vocalFrame(now,r,lv>g);
     if(r){
       hist.push(r.freq);if(hist.length>3)hist.shift();
       const f=[...hist].sort((a,c)=>a-c)[hist.length>>1];       /* median of the last 3 readings */
@@ -43,6 +45,41 @@
       else{view(null);msg(lv>g?'Not sure yet…':'Listening…')}
     }
   };
+  /* Vocal mode: one calm note, big confidence %, thin cents bar, Lock / Release. */
+  const vocalFrame=(now,r,loud)=>{
+    const a4=+$('#tnRef').value||440;
+    if(r)lastVoiced=now;
+    const st=VT.update(now,r?ET.freqToMidi(r.freq,a4):null,r?r.clarity:0);
+    const t=$('#tune'),lockBtn=$('#tnLock');
+    t.classList.toggle('locked',st.status==='locked');
+    lockBtn.textContent=st.status==='locked'?'Release':'Lock';lockBtn.disabled=st.midi==null;
+    if(st.status!=='locked'&&st.midi!=null&&!r&&now-lastVoiced>Math.max(HOLD_MS,holdMs())){VT.release();return vocalView(null)}   /* held note expires */
+    if(st.midi==null){vocalView(null);msg(loud?'Not sure yet…':'Listening…');return}
+    const n=ET.nearestNote(ET.midiToFreq(st.midi,a4),a4);
+    const held=st.status!=='locked'&&!r&&now-lastVoiced>HOLD_MS;
+    vocalView(n,st);
+    t.classList.toggle('held',held);
+    t.classList.toggle('ok',st.status==='tracking'&&Math.abs(st.cents)<=5||st.status==='locked');
+    msg(st.status==='locked'?'Locked. Tap Release for a new note.':held?'Held':st.status==='unsure'?'Not sure yet…':'');
+  };
+  const vocalView=(n,st)=>{
+    const t=$('#tune');t.classList.remove('held');shown=!!n;
+    if(!n){$('#tnName').textContent='–';$('#tnOct').textContent='';$('#tnConf').textContent='';$('#tnNeedle').style.opacity='.35';t.classList.remove('ok');return}
+    $('#tnName').textContent=n.name;$('#tnOct').textContent=n.octave;
+    $('#tnConf').textContent=st.confidence+'%';
+    const c=Math.max(-50,Math.min(50,st.cents));
+    $('#tnNeedle').style.left=(50+c)+'%';$('#tnNeedle').style.opacity='1';
+  };
+  const setMode=m=>{
+    if(m===mode)return;mode=m;VT.release();hist=[];view(null);vocalView(null);
+    $('#tune').dataset.mode=m;
+    document.querySelectorAll('#tnModes button').forEach(x=>{const on=x.dataset.m===m;x.classList.toggle('on',on);x.setAttribute('aria-selected',on)});
+    try{localStorage.setItem('evotune.mode',m)}catch(e){}
+  };
+  document.querySelectorAll('#tnModes button:not(:disabled)').forEach(x=>x.addEventListener('click',()=>setMode(x.dataset.m)));
+  $('#tnLock').onclick=()=>{if(VT.locked)VT.release();else VT.lock()};
+  $('#tune').dataset.mode='chromatic';
+  try{const m=localStorage.getItem('evotune.mode');if(m&&MODE[m])setMode(m)}catch(e){}
   /* The microphone starts by itself. If the browser blocks it, tapping the screen tries again. iOS also needs a
      touch before audio may run, so the first touch resumes it. */
   const begin=async()=>{
