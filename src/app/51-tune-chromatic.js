@@ -1,10 +1,12 @@
 /* EvoTune: tuner screen (Chromatic and Vocal modes). Detection maths lives in src/core (pitch.js, notes.js, vocal.js). */
 (()=>{
   const $=s=>document.querySelector(s);
-  const MODE={chromatic:{minHz:40,maxHz:1500},vocal:{minHz:70,maxHz:1100}};
-  const VT=ET.createVocalTracker();let lastVoiced=0;
+  /* vocal looks at the newest 2048 samples only (about 43 ms): quicker for fast singing; clarity is more forgiving */
+  const MODE={chromatic:{minHz:40,maxHz:1500,clarity:0.6},vocal:{minHz:65,maxHz:1100,clarity:0.5,win:2048}};
+  const VT=ET.createVocalTracker({autoLock:false});   /* follows the voice all the time; Lock is manual */
+  let lastShown=null,lastShownAt=0;
   let mode='chromatic',raf=0,lastGood=0,hist=[],shown=false;
-  const GAIN_MIN=0.0012,CLARITY=0.6,HOLD_MS=350;     /* very sensitive: speech and quiet singing count */
+  const GAIN_MIN=0.0012,HOLD_MS=350;     /* very sensitive: speech and quiet singing count */
   let floor=0.003;                                    /* running estimate of the room noise level */
   const holdMs=()=>+$('#tnHold').value||0;
   try{const h=localStorage.getItem('evotune.hold');if(h!=null)$('#tnHold').value=h}catch(e){}
@@ -48,7 +50,7 @@
     const b=TuneMic.read();if(!b)return;
     const now=performance.now(),lv=ET.rms(b),g=gate(lv);
     let r=null;
-    if(lv>g){r=ET.detectPitch(b,TuneMic.sampleRate,MODE[mode]);if(r&&r.clarity<CLARITY)r=null}
+    if(lv>g){const M=MODE[mode];r=ET.detectPitch(M.win?b.subarray(b.length-M.win):b,TuneMic.sampleRate,M);if(r&&r.clarity<M.clarity)r=null}
     if(mode==='vocal')return vocalFrame(now,r,lv>g);
     if(r){
       hist.push(r.freq);if(hist.length>3)hist.shift();
@@ -64,19 +66,21 @@
   /* Vocal mode: one calm note, big confidence %, thin cents bar, Lock / Release. */
   const vocalFrame=(now,r,loud)=>{
     const a4=+$('#tnRef').value||440;
-    if(r)lastVoiced=now;
     const st=VT.update(now,r?ET.freqToMidi(r.freq,a4):null,r?r.clarity:0);
     const t=$('#tune'),lockBtn=$('#tnLock');
     t.classList.toggle('locked',st.status==='locked');
     lockBtn.textContent=st.status==='locked'?'Release':'Lock';lockBtn.disabled=st.midi==null;
-    if(st.status!=='locked'&&st.midi!=null&&!r&&now-lastVoiced>Math.max(HOLD_MS,holdMs())){VT.release();return vocalView(null)}   /* held note expires */
-    if(st.midi==null){vocalView(null);msg(loud?'Not sure yet…':'Listening…');return}
-    const n=ET.nearestNote(ET.midiToFreq(st.midi,a4),a4,SP);
-    const held=st.status!=='locked'&&!r&&now-lastVoiced>HOLD_MS;
-    vocalView(n,st);
-    t.classList.toggle('held',held);
-    t.classList.toggle('ok',st.status==='tracking'&&Math.abs(st.cents)<=5||st.status==='locked');
-    msg(st.status==='locked'?'Locked. Tap Release for a new note.':held?'Held':st.status==='unsure'?'Not sure yet…':'');
+    if(st.midi!=null){
+      /* sound present: always follow the voice, whatever it does */
+      const n=ET.nearestNote(ET.midiToFreq(st.midi,a4),a4,SP);
+      lastShown={n,st};lastShownAt=now;
+      vocalView(n,st);
+      t.classList.toggle('ok',st.status==='tracking'&&Math.abs(st.cents)<=5||st.status==='locked');
+      msg(st.status==='locked'?'Locked. Tap Release for a new note.':st.status==='unsure'?'Not sure yet…':'');
+      return}
+    /* no sound: keep the last note on screen (dimmed) for the Hold time, then clear */
+    if(lastShown&&now-lastShownAt<holdMs()){vocalView(lastShown.n,lastShown.st);t.classList.add('held');t.classList.remove('ok');msg('Held');return}
+    lastShown=null;vocalView(null);msg(loud?'Not sure yet…':'Listening…');
   };
   const vocalView=(n,st)=>{
     const t=$('#tune');t.classList.remove('held');shown=!!n;
@@ -87,7 +91,7 @@
     $('#tnNeedle').style.left=(50+c)+'%';$('#tnNeedle').style.opacity='1';
   };
   const setMode=m=>{
-    if(m===mode)return;mode=m;VT.release();hist=[];view(null);vocalView(null);
+    if(m===mode)return;mode=m;VT.release();lastShown=null;hist=[];view(null);vocalView(null);
     $('#tune').dataset.mode=m;
     document.querySelectorAll('#tnModes button').forEach(x=>{const on=x.dataset.m===m;x.classList.toggle('on',on);x.setAttribute('aria-selected',on)});
     try{localStorage.setItem('evotune.mode',m)}catch(e){}
