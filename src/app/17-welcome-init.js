@@ -104,8 +104,10 @@ async function initAuth(){
     if(v==='doc')return void $('#dcX').onclick();
     if(v==='welcome')return void ask('Exit EvoBeat?','Press Exit to close the app.','Exit',()=>{exiting=true;history.go(-Math.max(2,history.length-L0+1))});
     if(lib.v==='cat')return void $('#cBack').onclick();
+    if(v==='list')return void show('tune');
     ask('Exit EvoBeat?','Press Exit to close the app.','Exit',()=>{exiting=true;history.go(-Math.max(2,history.length-L0+1))})}
   addEventListener('popstate',ev=>{blog('pop st='+JSON.stringify(ev.state));if(exiting)return;arm();needTouch=true;goBack()});
 })();
 initAuth();
 refresh();
+window.__tuneFirst=1;show('tune');
