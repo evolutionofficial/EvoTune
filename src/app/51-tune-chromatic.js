@@ -3,7 +3,8 @@
   const $=s=>document.querySelector(s);
   const MODE={chromatic:{minHz:40,maxHz:1500}};
   let mode='chromatic',raf=0,lastGood=0,hist=[],shown=false;
-  const GATE=0.008,CLARITY=0.85,HOLD_MS=350;
+  const GAIN_MIN=0.0012,CLARITY=0.6,HOLD_MS=350;     /* very sensitive: speech and quiet singing count */
+  let floor=0.003;                                    /* running estimate of the room noise level */
   const holdMs=()=>+$('#tnHold').value||0;
   try{const h=localStorage.getItem('evotune.hold');if(h!=null)$('#tnHold').value=h}catch(e){}
   $('#tnHold').onchange=()=>{try{localStorage.setItem('evotune.hold',$('#tnHold').value)}catch(e){}};
@@ -19,12 +20,18 @@
     $('#tnCents').textContent=(c>0?'+':'')+Math.round(c)+' cents';
     t.classList.toggle('ok',Math.abs(cents)<=3);
   };
+  /* The gate follows the room: a bit above the noise floor, never below GAIN_MIN. */
+  const gate=l=>{floor=l<floor?l:floor+(l-floor)*0.002;return Math.max(GAIN_MIN,floor*2.5)};
+  let paused=false,wantMic=false;
   const tick=()=>{
     raf=requestAnimationFrame(tick);
+    const on=$('#tune').classList.contains('on')&&!document.hidden;
+    if(!on){if(!paused&&TuneMic.on){paused=true;TuneMic.pause()}return}
+    if(paused){paused=false;TuneMic.resume()}
     const b=TuneMic.read();if(!b)return;
-    const now=performance.now();
+    const now=performance.now(),lv=ET.rms(b),g=gate(lv);
     let r=null;
-    if(ET.rms(b)>GATE){r=ET.detectPitch(b,TuneMic.sampleRate,MODE[mode]);if(r&&r.clarity<CLARITY)r=null}
+    if(lv>g){r=ET.detectPitch(b,TuneMic.sampleRate,MODE[mode]);if(r&&r.clarity<CLARITY)r=null}
     if(r){
       hist.push(r.freq);if(hist.length>3)hist.shift();
       const f=[...hist].sort((a,c)=>a-c)[hist.length>>1];       /* median of the last 3 readings */
@@ -33,15 +40,18 @@
     }else if(now-lastGood>HOLD_MS){
       hist=[];
       if(shown&&now-lastGood<holdMs()){$('#tune').classList.add('held');msg('Held')}   /* keep the last note on screen, dimmed */
-      else{view(null);msg(ET.rms(b)>GATE?'Not sure yet…':'Listening…')}
+      else{view(null);msg(lv>g?'Not sure yet…':'Listening…')}
     }
   };
-  const stop=()=>{cancelAnimationFrame(raf);shown=false;TuneMic.stop();view(null);$('#tnGo').textContent='Start';msg('Tap Start and allow the microphone.')};
-  $('#tnGo').onclick=async()=>{
-    if(TuneMic.on)return stop();
-    try{await TuneMic.start()}catch(e){msg(e&&e.name==='NotAllowedError'?'Microphone is blocked. Allow it in the browser or iOS Settings, then tap Start again.':'No microphone available.');return}
-    $('#tnGo').textContent='Stop';msg('Listening…');hist=[];tick();
-  };
+  /* The microphone starts by itself. If the browser blocks it, tapping the screen tries again. iOS also needs a
+     touch before audio may run, so the first touch resumes it. */
+  const begin=async()=>{
+    try{await TuneMic.start();await TuneMic.resume()}
+    catch(e){msg(e&&e.name==='NotAllowedError'?'Microphone is blocked. Allow it in the browser or iOS Settings, then tap the screen.':e&&e.message==='nomic'?'This browser has no microphone access.':'No microphone found. Tap the screen to retry.');return false}
+    if(!raf){hist=[];tick()}
+    msg(TuneMic.running?'Listening…':'Tap the screen to start listening.');
+    return true};
+  $('#tune').addEventListener('pointerdown',async()=>{if(!TuneMic.on)await begin();else if(!TuneMic.running){await TuneMic.resume();msg('Listening…')}},{passive:true});
   $('#tnLib').onclick=()=>{window.__tuneFirst=0;show('list')};
-  document.addEventListener('visibilitychange',()=>{if(document.hidden&&TuneMic.on)stop()});
+  begin();
 })();

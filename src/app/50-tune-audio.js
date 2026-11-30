@@ -15,6 +15,10 @@ const TuneMic=(()=>{
       an=ctx.createAnalyser();an.fftSize=4096;an.smoothingTimeConstant=0;
       src.connect(an);buf=new Float32Array(an.fftSize);
     },
+    /* pause/resume keep the permission and the stream (no new prompt) but stop the clock and the work */
+    async resume(){if(ctx&&ctx.state!=='running'){try{await ctx.resume()}catch(e){}}if(stream)stream.getAudioTracks().forEach(t=>t.enabled=true)},
+    async pause(){if(stream)stream.getAudioTracks().forEach(t=>t.enabled=false);if(ctx&&ctx.state==='running'){try{await ctx.suspend()}catch(e){}}},
+    get running(){return !!ctx&&ctx.state==='running'},
     read(){if(!an)return null;an.getFloatTimeDomainData(buf);return buf},
     stop(){
       if(stream)stream.getTracks().forEach(t=>t.stop());
