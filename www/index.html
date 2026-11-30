@@ -782,6 +782,10 @@ html[data-lite] #dTop{background:rgba(21,17,14,.88)!important}
 #tnBar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px calc(14px + env(safe-area-inset-bottom))}
 #tnRefL{color:var(--mut);font-size:14px}
 #tnRef{background:var(--card);color:var(--fg);border:1px solid var(--ln);border-radius:8px;padding:6px}
+#tnHoldL{color:var(--mut);font-size:14px;margin-left:auto}
+#tnHold{background:var(--card);color:var(--fg);border:1px solid var(--ln);border-radius:8px;padding:6px}
+#tune.held #tnNote,#tune.held #tnHz,#tune.held #tnCents{opacity:.45}
+#tune.held #tnNeedle{opacity:.2}
 </style>
 </head>
 <body>
@@ -796,7 +800,7 @@ html[data-lite] #dTop{background:rgba(21,17,14,.88)!important}
     <div id="tnCents"></div>
     <div id="tnMsg">Tap Start and allow the microphone.</div>
   </div>
-  <div id="tnBar"><button id="tnGo" class="pill" type="button">Start</button><label id="tnRefL">A4 <select id="tnRef"><option>432</option><option selected>440</option><option>442</option></select> Hz</label></div>
+  <div id="tnBar"><button id="tnGo" class="pill" type="button">Start</button><label id="tnHoldL">Hold <select id="tnHold"><option value="0">Off</option><option value="3000" selected>3 s</option><option value="5000">5 s</option></select></label><label id="tnRefL">A4 <select id="tnRef"><option>432</option><option selected>440</option><option>442</option></select> Hz</label></div>
 </section>
 
 <section id="list" class="v on">
