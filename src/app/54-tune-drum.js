@@ -41,7 +41,6 @@ window.TuneDrum=(()=>{
     const t=$('#tune'),A=ART[S.drum],img=$('#tnDImg');
     t.dataset.dscreen=screen;t.dataset.view=S.view;
     document.querySelectorAll('#tnView button').forEach(b=>b.classList.toggle('on',b.dataset.v===S.view));
-    document.querySelectorAll('#tnKitImg .hs').forEach(b=>{b.querySelector('small').textContent=nm(tgtOf(b.dataset.d))});
     $('#tnDName').textContent=dr().name;
     const src='img/'+A.img+'.webp';if(img.getAttribute('src')!==src)img.src=src;
     $('#tnDStage').style.setProperty('--ar',(A.w/A.h).toFixed(4));

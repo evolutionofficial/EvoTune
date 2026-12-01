@@ -218,8 +218,6 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
 #tnKitImg .hs{position:absolute;transform:translate(-50%,-50%);aspect-ratio:1;border-radius:50%;border:0;background:rgba(240,160,75,.0);color:var(--fg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:0;touch-action:manipulation;transition:background .15s}
 #tnKitImg .hs[data-d=kick]{aspect-ratio:1.5;border-radius:40%}
 #tnKitImg .hs b{font:700 clamp(10px,3vw,14px)/1 inherit;white-space:nowrap;padding:3px 7px;border-radius:999px;background:rgba(21,17,14,.82)}
-#tnKitImg .hs small{font:600 clamp(10px,3vw,13px)/1 inherit;color:var(--acc);background:rgba(21,17,14,.82);padding:2px 6px;border-radius:999px;min-height:1em}
-#tnKitImg .hs small:empty{display:none}
 #tnKitImg .hs:active{background:rgba(240,160,75,.45)}
 #tnKitHint{font-size:14px;color:var(--mut);text-align:center}
 .dHead{display:flex;align-items:center;gap:10px;width:100%}
