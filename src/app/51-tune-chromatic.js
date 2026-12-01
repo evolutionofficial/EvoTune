@@ -56,6 +56,7 @@
     let r=null;
     if(lv>g){const M=MODE[mode],w=M.win||(mode==='chromatic'?4096:TuneStr.window());r=ET.detectPitch(w<b.length?b.subarray(b.length-w):b,TuneMic.sampleRate,M);if(r&&r.clarity<M.clarity)r=null}
     learn(lv,!!r);
+    if(autoOn)autoFeed(now,b,lv>g,r);
     if(mode==='vocal')return vocalFrame(now,r,lv>g);
     if(mode==='guitar'||mode==='bass')return stringFrame(now,r,lv>g);
     if(r){
@@ -118,15 +119,40 @@
     const c=Math.max(-50,Math.min(50,st.cents));
     $('#tnNeedle').style.left=(50+c)+'%';$('#tnNeedle').style.opacity='1';
   };
-  const setMode=m=>{
+  /* Auto: listen to what is being played and switch the mode by itself (voice -> Vocal, string -> Guitar or Bass).
+     Only plucked-looking sounds count as strings; a held tone with no decay (organ, synth, whistling) is treated like a voice. */
+  const SC=ET.createSourceClassifier();
+  let autoOn=true;
+  try{const a=localStorage.getItem('evotune.auto');if(a!=null)autoOn=a==='1'}catch(e){}
+  const MID_BASS=32.5,MID_GUITAR=50.5;                     /* below ~50 Hz can only be bass; above ~150 Hz is treated as guitar; between: keep what we have */
+  let pend=null,pendAt=0;                                          /* a decision that needs a second matching note before it switches the mode */
+  const autoFeed=(now,b,loud,r)=>{
+    let m=r?ET.freqToMidi(r.freq):null;
+    if(m==null&&loud){const x=ET.detectPitch(b,TuneMic.sampleRate,MODE.chromatic);if(x&&x.clarity>=0.6)m=ET.freqToMidi(x.freq)}   /* the mode's own range may be too narrow */
+    const d=SC.update(now,ET.rms(b.subarray(b.length-512)),m);
+    if(!d)return;
+    let to=d.kind==='voice'?'vocal':d.midi<MID_BASS?'bass':d.midi>=MID_GUITAR?'guitar':(mode==='bass'?'bass':'guitar');
+    const sure=d.kind==='string'?(d.slopeDbPerS<=-12&&d.wobbleCents<5):(d.slopeDbPerS>=-4&&d.wobbleCents>=6);
+    $('#tnDbg').textContent='Auto: '+d.kind+(sure?'':' (unsure)')+' · attack '+Math.round(d.attackMs)+' ms · '+Math.round(d.slopeDbPerS)+' dB/s · wobble '+d.wobbleCents.toFixed(1)+' c · '+Math.round(TuneMic.sampleRate)+' Hz';
+    if(to===mode){pend=null;return}
+    const free=d.kind==='voice'&&mode!=='guitar'&&mode!=='bass';   /* leaving Chromatic/Vocal for Vocal costs nothing: no need to wait */
+    if(pend&&now-pendAt>6000)pend=null;
+    if(!sure&&!free&&pend!==to){pend=to;pendAt=now;return}      /* not sure: wait for a second note that agrees (a string tuner must not flip to Vocal on one odd note) */
+    pend=null;
+    if(to!==mode)setMode(to,true);
+  };
+  const setAuto=on=>{autoOn=on;SC.reset();$('#tnAuto').classList.toggle('on',on);$('#tnAuto').setAttribute('aria-pressed',on);if(!on)$('#tnDbg').textContent='';try{localStorage.setItem('evotune.auto',on?'1':'0')}catch(e){}};
+  $('#tnAuto').onclick=()=>setAuto(!autoOn);
+  const setMode=(m,fromAuto)=>{
     if(m===mode)return;mode=m;VT.release();lastShown=null;sShown=null;sHist=[];if(m==='guitar'||m==='bass')TuneStr.setMode(m);hist=[];view(null);vocalView(null);
     $('#tune').dataset.mode=m;
-    document.querySelectorAll('#tnModes button').forEach(x=>{const on=x.dataset.m===m;x.classList.toggle('on',on);x.setAttribute('aria-selected',on)});
-    try{localStorage.setItem('evotune.mode',m)}catch(e){}
+    document.querySelectorAll('#tnModes button[data-m]').forEach(x=>{const on=x.dataset.m===m;x.classList.toggle('on',on);x.setAttribute('aria-selected',on)});
+    if(!fromAuto)try{localStorage.setItem('evotune.mode',m)}catch(e){}
   };
-  document.querySelectorAll('#tnModes button:not(:disabled)').forEach(x=>x.addEventListener('click',()=>setMode(x.dataset.m)));
+  document.querySelectorAll('#tnModes button[data-m]:not(:disabled)').forEach(x=>x.addEventListener('click',()=>{if(autoOn)setAuto(false);setMode(x.dataset.m)}));   /* choosing a mode by hand turns Auto off */
   $('#tune').dataset.mode='chromatic';
-  try{const m=localStorage.getItem('evotune.mode');if(m&&MODE[m])setMode(m)}catch(e){}
+  setAuto(autoOn);
+  if(!autoOn)try{const m=localStorage.getItem('evotune.mode');if(m&&MODE[m])setMode(m)}catch(e){}   /* with Auto on, start neutral (Chromatic) and let the sound decide */
   /* The microphone starts by itself. If the browser blocks it, tapping the screen tries again. iOS also needs a
      touch before audio may run, so the first touch resumes it. */
   const begin=async()=>{

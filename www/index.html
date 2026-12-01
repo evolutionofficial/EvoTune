@@ -830,13 +830,16 @@ html[data-lite] #dTop{background:rgba(21,17,14,.88)!important}
 .tnTuS .row span{width:64px;color:var(--mut);font-size:13px}
 .tnTuS .row b{flex:1;text-align:center;font-size:18px}
 .tnTuS .row button{width:44px;height:38px;border-radius:10px;border:1px solid var(--ln);background:var(--bg);color:var(--fg);font:700 20px/1 inherit}
+#tnModes button.auto{border-style:dashed}
+#tnModes button.auto.on{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+#tnDbg{font-size:11px;color:var(--mut);opacity:.7;min-height:1.2em;text-align:center}
 </style>
 </head>
 <body>
 
 <section id="tune" class="v">
   <div class="hd"><h1>EvoTune</h1><button class="ic" id="tnLib" type="button" aria-label="Library and settings">☰</button></div>
-  <div id="tnModes" role="tablist" aria-label="Mode"><button data-m="chromatic" class="on" type="button">Chromatic</button><button data-m="vocal" type="button">Vocal</button><button data-m="guitar" type="button">Guitar</button><button data-m="bass" type="button">Bass</button><button data-m="chord" type="button" disabled>Chord</button></div>
+  <div id="tnModes" role="tablist" aria-label="Mode"><button id="tnAuto" class="auto on" type="button" aria-pressed="true">Auto</button><button data-m="chromatic" class="on" type="button">Chromatic</button><button data-m="vocal" type="button">Vocal</button><button data-m="guitar" type="button">Guitar</button><button data-m="bass" type="button">Bass</button><button data-m="chord" type="button" disabled>Chord</button></div>
   <div id="tnBody">
     <div id="tnNote" aria-live="polite"><b id="tnName">–</b><sup id="tnOct"></sup></div>
     <div id="tnConf" aria-label="Confidence"></div>
@@ -844,6 +847,7 @@ html[data-lite] #dTop{background:rgba(21,17,14,.88)!important}
     <div id="tnMeter" aria-hidden="true"><i class="mid"></i><u id="tnNeedle"></u></div>
     <div id="tnCents"></div>
     <div id="tnStr" aria-label="Strings"></div>
+    <div id="tnDbg" aria-hidden="true"></div>
     <div id="tnMsg">Starting the microphone…</div>
   </div>
   <div id="tnBar"><button id="tnPre" class="pill alt" type="button" aria-haspopup="dialog">Standard</button><button id="tnSpB" class="pill alt" type="button" aria-haspopup="dialog">C♯/D♭</button><label id="tnRefL">A4 <select id="tnRef"><option>432</option><option selected>440</option><option>442</option></select> Hz</label></div>

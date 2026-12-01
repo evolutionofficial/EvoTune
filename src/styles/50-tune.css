@@ -68,3 +68,6 @@
 .tnTuS .row span{width:64px;color:var(--mut);font-size:13px}
 .tnTuS .row b{flex:1;text-align:center;font-size:18px}
 .tnTuS .row button{width:44px;height:38px;border-radius:10px;border:1px solid var(--ln);background:var(--bg);color:var(--fg);font:700 20px/1 inherit}
+#tnModes button.auto{border-style:dashed}
+#tnModes button.auto.on{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+#tnDbg{font-size:11px;color:var(--mut);opacity:.7;min-height:1.2em;text-align:center}
