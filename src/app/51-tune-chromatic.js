@@ -3,6 +3,7 @@
   const $=s=>document.querySelector(s);
   /* vocal looks at the newest 2048 samples only (about 43 ms): quicker for fast singing; clarity is more forgiving */
   const MODE={chromatic:{minHz:40,maxHz:1500,clarity:0.6,refine:true},vocal:{minHz:65,maxHz:1100,clarity:0.5,win:2048},
+    chord:{},
     guitar:{minHz:45,maxHz:700,clarity:0.7,refine:true},bass:{minHz:28,maxHz:400,clarity:0.65,refine:true}};   /* guitar/bass: window comes from the lowest string */
   const VT=ET.createVocalTracker({autoLock:false});   /* follows the voice all the time */
   let lastShown=null,lastShownAt=0;
@@ -54,7 +55,8 @@
     if(!on){if(!paused&&TuneMic.on){paused=true;TuneMic.pause()}return}
     if(paused){paused=false;TuneMic.resume()}
     const b=TuneMic.read();if(!b)return;
-    const now=performance.now(),lv=ET.rms(b),g=gate();
+    const now=performance.now(),lv=ET.rms(b.subarray(b.length-2048)),g=gate();
+    if(mode==='chord'){chordFrame(now,b,lv>g);return}
     let r=null;
     if(lv>g){const M=MODE[mode],w=M.win||(mode==='chromatic'?4096:TuneStr.window());r=ET.detectPitch(w<b.length?b.subarray(b.length-w):b,TuneMic.sampleRate,M);if(r&&r.clarity<M.clarity)r=null}
     learn(lv,!!r);
@@ -122,13 +124,14 @@
   /* Auto: listen to what is being played and switch the mode by itself (voice -> Vocal, string -> Guitar or Bass).
      Only plucked-looking sounds count as strings; a held tone with no decay (organ, synth, whistling) is treated like a voice. */
   const SC=ET.createSourceClassifier();
+  const CA=ET.createChordAnalyzer();
   let autoOn=true;
   try{const a=localStorage.getItem('evotune.auto');if(a!=null)autoOn=a==='1'}catch(e){}
   const MID_BASS=32.5,MID_GUITAR=50.5;                     /* below ~50 Hz can only be bass; above ~150 Hz is treated as guitar; between: keep what we have */
   let pend=null,pendAt=0;                                          /* a decision that needs a second matching note before it switches the mode */
   const autoFeed=(now,b,loud,r)=>{
     let m=r?ET.freqToMidi(r.freq):null;
-    if(m==null&&loud){const x=ET.detectPitch(b,TuneMic.sampleRate,MODE.chromatic);if(x&&x.clarity>=0.6)m=ET.freqToMidi(x.freq)}   /* the mode's own range may be too narrow */
+    if(m==null&&loud){const x=ET.detectPitch(b.subarray(b.length-4096),TuneMic.sampleRate,MODE.chromatic);if(x&&x.clarity>=0.6)m=ET.freqToMidi(x.freq)}   /* the mode's own range may be too narrow */
     const d=SC.update(now,ET.rms(b.subarray(b.length-512)),m);
     if(!d)return;
     let to=d.kind==='voice'?'vocal':d.midi<MID_BASS?'bass':d.midi>=MID_GUITAR?'guitar':(mode==='bass'?'bass':'guitar');
@@ -143,8 +146,42 @@
   };
   const setAuto=on=>{autoOn=on;SC.reset();$('#tnAuto').classList.toggle('on',on);$('#tnAuto').setAttribute('aria-pressed',on);if(!on)$('#tnDbg').textContent='';try{localStorage.setItem('evotune.auto',on?'1':'0')}catch(e){}};
   $('#tnAuto').onclick=()=>setAuto(!autoOn);
+  /* Chord mode: chord + confidence, a separate 7th suggestion, the 3 closest candidates, and the key (2-3 candidates; tap one to fix it). */
+  let chNext=0,chLast=null,chAt=0,keyPick=null,chHeld=false;
+  const QN={'':'','m':'m','dim':'dim','aug':'aug','sus4':'sus4','sus2':'sus2','7':'7','maj7':'maj7','m7':'m7'};
+  const cname=c=>ET.noteName(c.root,SP)+QN[c.q];
+  const kname=k=>ET.noteName(k.tonic,SP)+(k.mode==='minor'?' minor':' major');
+  const chordFrame=(now,b,loud)=>{
+    if(autoOn){setAuto(false)}                                          /* Auto only chooses among Vocal/Guitar/Bass */
+    CA.setA4(+$('#tnRef').value||440);
+    if(now<chNext||chHeld)return;chNext=now+90;msg('');
+    const st=CA.push(b.subarray(b.length-8192),TuneMic.sampleRate);
+    const t=$('#tune');
+    if(st.chord&&!st.silent){chLast=st;chAt=now;t.classList.remove('held');drawChord(st)}
+    else if(chLast&&now-chAt<holdMs()){t.classList.add('held');$('#tnChSub').textContent='Held'}
+    else{chLast=null;t.classList.remove('held');drawChord(null);msg('Listening…')}
+    drawKeys(st.keys);
+  };
+  const drawChord=st=>{
+    if(!st){$('#tnCh').textContent='–';$('#tnChSub').textContent='';$('#tnChSug').textContent='';$('#tnChCand').innerHTML='';return}
+    $('#tnCh').textContent=cname(st.chord);
+    const pct=Math.round(st.confidence*100);
+    $('#tnChSub').textContent=pct+'%'+(pct<45?' · not sure':'');
+    $('#tnChSug').textContent=st.suggestion?'Maybe '+cname(st.suggestion)+' · '+Math.round(st.suggestion.confidence*100)+'%':'';
+    const cs=st.candidates.find(c=>c.root===st.chord.root&&c.q===st.chord.q);$('#tnChCand').innerHTML=st.candidates.filter(c=>!(c.root===st.chord.root&&c.q===st.chord.q)&&cs&&c.score>cs.score-0.1).slice(0,2).map(c=>'<span>'+cname(c)+'</span>').join('');
+  };
+  let keyHtml='';
+  const drawKeys=ks=>{
+    let list=ks.slice(0,3);
+    if(keyPick&&!list.some(k=>k.tonic===keyPick.tonic&&k.mode===keyPick.mode))list=[keyPick,...list.slice(0,2)];
+    const h=list.map((k,i)=>'<button type="button" data-t="'+k.tonic+'" data-m="'+k.mode+'" class="'+((keyPick?(keyPick.tonic===k.tonic&&keyPick.mode===k.mode):i===0)?'on':'')+'">'+kname(k)+'<small>'+(keyPick&&keyPick.tonic===k.tonic&&keyPick.mode===k.mode?'yours':i===0?'best guess':'also possible')+'</small></button>').join('')||'<span style="color:var(--mut);font-size:13px">Listening for the key…</span>';
+    if(h!==keyHtml){keyHtml=h;$('#tnKey').innerHTML=h}
+  };
+  $('#tnKey').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k={tonic:+b.dataset.t,mode:b.dataset.m};keyPick=keyPick&&keyPick.tonic===k.tonic&&keyPick.mode===k.mode?null:k;keyHtml='';drawKeys(CA.state.keys)};
+  $('#tnChHold').onclick=()=>{chHeld=!chHeld;$('#tnChHold').classList.toggle('on',chHeld);$('#tnChHold').setAttribute('aria-pressed',chHeld);$('#tnChHold').textContent=chHeld?'Held':'Hold'};
+  $('#tnKeyRst').onclick=()=>{CA.resetKey();CA.resetChord();keyPick=null;keyHtml='';chLast=null;drawChord(null);drawKeys([])};
   const setMode=(m,fromAuto)=>{
-    if(m===mode)return;mode=m;VT.release();lastShown=null;sShown=null;sHist=[];SMS.reset();SMC.reset();if(m==='guitar'||m==='bass')TuneStr.setMode(m);hist=[];view(null);vocalView(null);
+    if(m===mode)return;mode=m;VT.release();lastShown=null;sShown=null;sHist=[];SMS.reset();SMC.reset();if(m==='chord'){CA.resetChord();chHeld=false;$('#tnChHold').classList.remove('on');$('#tnChHold').textContent='Hold'}if(m==='guitar'||m==='bass')TuneStr.setMode(m);hist=[];view(null);vocalView(null);
     $('#tune').dataset.mode=m;
     document.querySelectorAll('#tnModes button[data-m]').forEach(x=>{const on=x.dataset.m===m;x.classList.toggle('on',on);x.setAttribute('aria-selected',on)});
     if(!fromAuto)try{localStorage.setItem('evotune.mode',m)}catch(e){}

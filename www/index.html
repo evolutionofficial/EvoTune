@@ -833,13 +833,33 @@ html[data-lite] #dTop{background:rgba(21,17,14,.88)!important}
 #tnModes button.auto{border-style:dashed}
 #tnModes button.auto.on{background:transparent;color:var(--acc);border:1px solid var(--acc)}
 #tnDbg{font-size:11px;color:var(--mut);opacity:.7;min-height:1.2em;text-align:center}
+/* Chord mode */
+#tnChord{display:none;flex-direction:column;align-items:center;gap:10px;width:100%}
+#tune[data-mode=chord] #tnChord{display:flex}
+#tune[data-mode=chord] #tnNote,#tune[data-mode=chord] #tnHz,#tune[data-mode=chord] #tnMeter,#tune[data-mode=chord] #tnCents,#tune[data-mode=chord] #tnConf,#tune[data-mode=chord] #tnStr{display:none}
+#tnCh{font-size:min(26vw,130px);font-weight:700;letter-spacing:-.03em;line-height:1;transition:opacity .15s}
+#tnChSub{font-size:20px;color:var(--acc);font-weight:600;min-height:1.3em;font-variant-numeric:tabular-nums}
+#tnChSug{font-size:14px;color:var(--mut);min-height:1.3em}
+#tnChCand{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;min-height:34px}
+#tnChCand span{padding:6px 10px;border-radius:999px;border:1px solid var(--ln);background:var(--card);color:var(--mut);font-size:14px}
+#tnKeyH{margin-top:10px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
+#tnKey{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;min-height:42px}
+#tnKey button{padding:10px 14px;border-radius:12px;border:1px solid var(--ln);background:var(--card);color:var(--fg);font:600 15px/1 inherit}
+#tnKey button.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc);color:var(--acc)}
+#tnKey button small{display:block;font-weight:400;font-size:10px;color:var(--mut);margin-top:3px}
+#tune.held #tnChord{opacity:.5}
+#tnChHold,#tnKeyRst{display:none}
+#tune[data-mode=chord] #tnChHold,#tune[data-mode=chord] #tnKeyRst{display:inline-flex;background:var(--card);color:var(--fg);border:1px solid var(--ln)}
+#tnChHold.on{background:var(--acc)!important;color:var(--bg)!important;border-color:var(--acc)!important}
+#tune[data-mode=chord] #tnPre{display:none}
+#tnChHold,#tnKeyRst{white-space:nowrap}
 </style>
 </head>
 <body>
 
 <section id="tune" class="v">
   <div class="hd"><h1>EvoTune</h1><button class="ic" id="tnLib" type="button" aria-label="Library and settings">☰</button></div>
-  <div id="tnModes" role="tablist" aria-label="Mode"><button id="tnAuto" class="auto on" type="button" aria-pressed="true">Auto</button><button data-m="chromatic" class="on" type="button">Chromatic</button><button data-m="vocal" type="button">Vocal</button><button data-m="guitar" type="button">Guitar</button><button data-m="bass" type="button">Bass</button><button data-m="chord" type="button" disabled>Chord</button></div>
+  <div id="tnModes" role="tablist" aria-label="Mode"><button id="tnAuto" class="auto on" type="button" aria-pressed="true">Auto</button><button data-m="chromatic" class="on" type="button">Chromatic</button><button data-m="vocal" type="button">Vocal</button><button data-m="guitar" type="button">Guitar</button><button data-m="bass" type="button">Bass</button><button data-m="chord" type="button">Chord</button></div>
   <div id="tnBody">
     <div id="tnNote" aria-live="polite"><b id="tnName">–</b><sup id="tnOct"></sup></div>
     <div id="tnConf" aria-label="Confidence"></div>
@@ -847,10 +867,18 @@ html[data-lite] #dTop{background:rgba(21,17,14,.88)!important}
     <div id="tnMeter" aria-hidden="true"><i class="mid"></i><u id="tnNeedle"></u></div>
     <div id="tnCents"></div>
     <div id="tnStr" aria-label="Strings"></div>
+    <div id="tnChord" aria-live="polite">
+      <div id="tnCh">–</div>
+      <div id="tnChSub"></div>
+      <div id="tnChSug"></div>
+      <div id="tnChCand"></div>
+      <div id="tnKeyH">Key</div>
+      <div id="tnKey"></div>
+    </div>
     <div id="tnDbg" aria-hidden="true"></div>
     <div id="tnMsg">Starting the microphone…</div>
   </div>
-  <div id="tnBar"><button id="tnPre" class="pill alt" type="button" aria-haspopup="dialog">Standard</button><button id="tnSpB" class="pill alt" type="button" aria-haspopup="dialog">C♯/D♭</button><label id="tnRefL">A4 <select id="tnRef"><option>432</option><option selected>440</option><option>442</option></select> Hz</label></div>
+  <div id="tnBar"><button id="tnChHold" class="pill alt" type="button" aria-pressed="false">Hold</button><button id="tnKeyRst" class="pill alt" type="button">New song</button><button id="tnPre" class="pill alt" type="button" aria-haspopup="dialog">Standard</button><button id="tnSpB" class="pill alt" type="button" aria-haspopup="dialog">C♯/D♭</button><label id="tnRefL">A4 <select id="tnRef"><option>432</option><option selected>440</option><option>442</option></select> Hz</label></div>
   <div id="tnTuBg" hidden></div>
   <div id="tnTu" role="dialog" aria-label="Tuning" hidden>
     <h3 id="tnTuH">Tuning</h3>

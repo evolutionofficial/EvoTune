@@ -1,3 +1,4 @@
+import { fft } from './fft.js';
 // McLeod Pitch Method (MPM) with parabolic interpolation. Pure function, no browser APIs,
 // so the same code can run in an AudioWorklet, a test, or a later native port.
 // detectPitch(buf, sampleRate, {minHz, maxHz, threshold}) -> { freq, clarity } | null
@@ -76,28 +77,5 @@ function nsdfFFT(x, lags) {
   for (let tau = 0; tau <= lags && tau < n; tau++) { const m = C[n - tau] + (T - C[tau]); out[tau] = m > 0 ? (2 * re[tau] / N) / m : 0; }
   return out;
 }
-const fftTables = new Map();
-function fft(re, im, inverse) {
-  const N = re.length; let t = fftTables.get(N);
-  if (!t) {
-    const rev = new Uint32Array(N), bits = Math.log2(N), cos = new Float64Array(N / 2), sin = new Float64Array(N / 2);
-    for (let i = 0; i < N; i++) { let r = 0; for (let b = 0; b < bits; b++) if (i & (1 << b)) r |= 1 << (bits - 1 - b); rev[i] = r; }
-    for (let i = 0; i < N / 2; i++) { cos[i] = Math.cos(2 * Math.PI * i / N); sin[i] = Math.sin(2 * Math.PI * i / N); }
-    t = { rev, cos, sin }; fftTables.set(N, t);
-  }
-  const { rev, cos, sin } = t, sg = inverse ? 1 : -1;
-  for (let i = 0; i < N; i++) { const j = rev[i]; if (j > i) { let a = re[i]; re[i] = re[j]; re[j] = a; a = im[i]; im[i] = im[j]; im[j] = a; } }
-  for (let size = 2; size <= N; size <<= 1) {
-    const half = size >> 1, step = N / size;
-    for (let start = 0; start < N; start += size) {
-      for (let k = 0, w = 0; k < half; k++, w += step) {
-        const wr = cos[w], wi = sg * sin[w], a = start + k, b = a + half;
-        const xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
-        re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
-      }
-    }
-  }
-}
-
 // Root-mean-square level, for the volume gate.
 export function rms(buf) { let s = 0; for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i]; return Math.sqrt(s / buf.length); }
