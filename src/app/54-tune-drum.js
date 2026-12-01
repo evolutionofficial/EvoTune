@@ -14,8 +14,8 @@ window.TuneDrum=(()=>{
     if(S.view!=='lugs')S.view='tune';
     S.free=!!S.free;
     if(!S.kits||typeof S.kits!=='object'||Array.isArray(S.kits))S.kits={};
-    for(const n of Object.keys(S.kits)){const k=S.kits[n];if(!k||typeof k!=='object')delete S.kits[n];else{if(!k.t||typeof k.t!=='object')k.t={};if(!k.l||typeof k.l!=='object')k.l={}}}
-    if(!Object.keys(S.kits).length)S.kits['My kit']={t:{},l:{}};
+    for(const n of Object.keys(S.kits)){const k=S.kits[n];if(!k||typeof k!=='object')delete S.kits[n];else{if(!k.t||typeof k.t!=='object')k.t={};if(!k.l||typeof k.l!=='object')k.l={};if(!k.p||typeof k.p!=='object')k.p={};if(!k.c||typeof k.c!=='object')k.c={};if(typeof k.tone!=='string'||!ET.TONES.some(t=>t.id===k.tone))k.tone=null}}
+    if(!Object.keys(S.kits).length)S.kits['My kit']={t:{},l:{},p:{},c:{},tone:null};
     if(!S.kits[S.kit])S.kit=Object.keys(S.kits)[0];
   };fix();
   const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
@@ -87,12 +87,13 @@ window.TuneDrum=(()=>{
     if(meas.length>=2){const sp=(Math.max(...meas)-Math.min(...meas))*100;s='Spread '+Math.round(sp)+' cents'+(meas.length===N?(sp<=15?' · even':' · adjust the red and yellow lugs'):'')}
     else s='Hit each lug in turn. Bars show how far each is from the average.';
     if(meas.length&&!S.free)s+='\nAverage '+nm(avg)+', '+sg(Math.round((avg-target())*100))+' cents from the target';
+    if(toneId()){const r=rec(S.drum);s+=(s?'\n':'')+'Top lugs should read about '+Math.round(r.top)+' Hz for '+ET.toneOf(toneId()).name}
     $('#tnLgSum').textContent=s;
     msg('');
   };
   const lugHit=()=>{const L=lg(),N=lugN();L.f[L.cur]=last.f;L.cur=(L.cur+1)%N;lugDraw()};
 
-  const redraw=()=>{drawTop();drawTarget();if(screen==='drum'){if(S.view==='lugs')lugDraw();else showTune()}};
+  const redraw=()=>{drawTop();drawTarget();drawRec();if(screen==='drum'){if(S.view==='lugs')lugDraw();else showTune()}};
 
   /* ---------- 12-band live meter (log-spaced over the drum's range), with the target and the last hit marked ---------- */
   const NB=12,eqBox=$('#tnDEq'),hann=(()=>{const n=8192,w=new Float64Array(n);for(let i=0;i<n;i++)w[i]=0.5-0.5*Math.cos(2*Math.PI*i/(n-1));return w})();
@@ -160,6 +161,57 @@ window.TuneDrum=(()=>{
   const lugStep=d=>{kit().l[tk()]=Math.max(4,Math.min(12,lugN()+d));save();lugDraw()};
   $('#tnLgDn').onclick=()=>lugStep(-1);$('#tnLgUp').onclick=()=>lugStep(1);
 
+  /* ---------- profile and tone: sizes of the drums -> a suggested note for each, for the style the drummer picks ---------- */
+  const SZ=ET.SIZES,HD=ET.HEADS;
+  const prof=id=>{const p=kit().p[id]||{},z=SZ[id];return{d:p.d>=z.min&&p.d<=z.max?p.d:z.def,h:HD.some(x=>x[0]===p.h)?p.h:'std'}};
+  const anch=id=>{const v=kit().c[id];return v>0?v:0};
+  const toneId=()=>kit().tone||null;
+  const rec=id=>ET.recommend(id,prof(id).d,toneId()||'pop',anch(id));
+  const fitHz=(id,f)=>{const d=D.find(x=>x.id===id);return Math.max(d.lo*1.03,Math.min(d.hi*0.97,f))};     /* keep the suggestion inside what the microphone can read for this drum */
+  const drawRec=()=>{
+    const b=$('#tnDRec'),t=toneId();
+    if(!t){b.hidden=true;return}
+    const r=rec(S.drum),f=fitHz(S.drum,r.fund);
+    b.hidden=false;b.dataset.f=f;
+    b.textContent=ET.toneOf(t).name+', '+prof(S.drum).d+'″: aim for '+Math.round(f)+' Hz ('+tLabel(ET.freqToMidi(f,a4()))+')\nLug reading about '+Math.round(r.top)+' Hz top · '+Math.round(r.bottom)+' Hz bottom. Tap to use.';
+  };
+  const prDraw=()=>{
+    const t=toneId();
+    $('#tnPrT').innerHTML=ET.TONES.map(x=>'<button type="button" data-t="'+x.id+'" aria-pressed="'+(x.id===t)+'" class="'+(x.id===t?'on':'')+'">'+x.name+'</button>').join('');
+    $('#tnPrTx').textContent=t?ET.toneOf(t).text:'Choose a style to get a suggested note for each drum.';
+    $('#tnPrGo').disabled=!t;
+    $('#tnPrL').innerHTML=D.slice().sort((a,b)=>['snare','tom1','tom2','floor','kick'].indexOf(a.id)-['snare','tom1','tom2','floor','kick'].indexOf(b.id)).map(d=>{
+      const p=prof(d.id),r=rec(d.id),f=fitHz(d.id,r.fund),hn=HD.find(x=>x[0]===p.h)[1];
+      return '<div class="prRow"><div class="prH"><b>'+d.name+'</b><span class="prO">'+(t?Math.round(f)+' Hz · '+nm(ET.freqToMidi(f,a4())):'–')+'</span></div>'
+        +'<div class="prC"><div class="prSz"><button type="button" data-id="'+d.id+'" data-a="-1" aria-label="'+d.name+' smaller">−</button><b>'+p.d+'″</b><button type="button" data-id="'+d.id+'" data-a="1" aria-label="'+d.name+' bigger">+</button></div>'
+        +'<button type="button" class="prHd" data-hd="'+d.id+'" aria-label="'+d.name+' head">'+hn+'</button></div>'
+        +(t?'<small class="prL">Lug reading: top '+Math.round(r.top)+' Hz · bottom '+Math.round(r.bottom)+' Hz'+(anch(d.id)?' · fitted to your drum<button type="button" class="prRs" data-rs="'+d.id+'">reset</button>':'')+'</small>':'')+'</div>';
+    }).join('');
+  };
+  const prOpen=o=>{$('#tnPrSh').hidden=!o;$('#tnPrBg').hidden=!o;if(o)prDraw()};
+  $('#tnPro').onclick=()=>prOpen(true);$('#tnPrX').onclick=$('#tnPrBg').onclick=()=>prOpen(false);
+  $('#tnPrT').onclick=e=>{const b=e.target.closest('button');if(!b)return;kit().tone=b.dataset.t;save();prDraw();drawRec()};
+  $('#tnPrL').onclick=e=>{
+    const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.a){const id=b.dataset.id,z=SZ[id],p=prof(id),d=Math.max(z.min,Math.min(z.max,p.d+(+b.dataset.a)));kit().p[id]={d,h:p.h};delete kit().c[id];save();prDraw();drawRec();return}   /* a new size makes an old fit meaningless */
+    if(b.dataset.hd){const id=b.dataset.hd,p=prof(id),i=HD.findIndex(x=>x[0]===p.h);kit().p[id]={d:p.d,h:HD[(i+1)%HD.length][0]};save();prDraw();return}
+    if(b.dataset.rs){delete kit().c[b.dataset.rs];save();prDraw();drawRec()}
+  };
+  $('#tnPrGo').onclick=()=>{
+    if(!toneId())return;
+    for(const d of D)kit().t[d.id+'.top']=Math.round(ET.freqToMidi(fitHz(d.id,rec(d.id).fund),a4())*100)/100;
+    S.free=false;save();redraw();prOpen(false);
+    if(typeof note==='function')note('Targets set for '+ET.toneOf(toneId()).name);
+  };
+  $('#tnDRec').onclick=()=>setTarget(ET.freqToMidi(+$('#tnDRec').dataset.f,a4()));
+  $('#tnMed').onclick=()=>{
+    if(!last){if(typeof note==='function')note('Hit the drum first, then press Mark as Medium.');return}
+    const a=ET.anchorFrom(ET.classOf(S.drum),prof(S.drum).d,last.f);
+    if(!a){if(typeof note==='function')note('That note is far from a '+prof(S.drum).d+'″ drum. Check the size in Profile & tone.');return}
+    kit().c[S.drum]=a;save();redraw();
+    if(typeof note==='function')note('Saved: this drum\'s Medium is '+Math.round(a)+' Hz');
+  };
+
   /* ---------- kits ---------- */
   let askDel=-1,askT=0;
   const kitDraw=()=>{
@@ -178,7 +230,7 @@ window.TuneDrum=(()=>{
   const addKit=()=>{
     let n=$('#tnKitIn').value.trim().replace(/\s+/g,' ').slice(0,24);if(!n)n='Kit '+(Object.keys(S.kits).length+1);
     const base=n;let k=2;while(S.kits[n])n=base+' '+k++;
-    S.kits[n]={t:Object.assign({},kit().t),l:Object.assign({},kit().l)};S.kit=n;save();$('#tnKitIn').value='';
+    S.kits[n]={t:Object.assign({},kit().t),l:Object.assign({},kit().l),p:JSON.parse(JSON.stringify(kit().p)),c:Object.assign({},kit().c),tone:kit().tone};S.kit=n;save();$('#tnKitIn').value='';
     redraw();kitDraw();if(typeof note==='function')note('Saved the kit "'+n+'"');
   };
   $('#tnKitAdd').onclick=addKit;$('#tnKitIn').addEventListener('keydown',e=>{if(e.key==='Enter')addKit()});

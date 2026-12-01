@@ -34,6 +34,7 @@
         <button type="button" class="hs" data-d="kick" aria-label="Kick" style="left:51.4%;top:68.9%;width:22.9%"></button>
       </div>
       <div id="tnKitHint">Tap a drum to tune it</div>
+      <button id="tnPro" class="pill alt" type="button" aria-haspopup="dialog">Profile &amp; tone</button>
     </div>
     <div id="tnDrumTop">
       <div class="dHead"><button id="tnDBack" class="pill alt" type="button" aria-label="Back to the kit">‹ Kit</button><b id="tnDName">Snare</b><div class="dSeg" id="tnView" role="group" aria-label="View"><button data-v="tune" class="on" type="button">Tune</button><button data-v="lugs" type="button">Lugs</button></div></div>
@@ -47,7 +48,8 @@
     <div id="tnCents"></div>
     <div id="tnDrumTg">
       <div class="dTg"><div class="dTgL"><small>Target</small><b id="tnTgN">A4</b><span id="tnTgH"></span></div><div class="dBtns"><button id="tnTgDn" type="button" aria-label="Target down one semitone">−</button><button id="tnTgUp" type="button" aria-label="Target up one semitone">+</button></div></div>
-      <div class="dBtns2"><button id="tnTgSet" class="pill alt" type="button">Use last hit</button><button id="tnFree" class="pill alt" type="button" aria-pressed="false">Free</button></div>
+      <div class="dBtns2"><button id="tnTgSet" class="pill alt" type="button">Use last hit</button><button id="tnFree" class="pill alt" type="button" aria-pressed="false">Free</button><button id="tnMed" class="pill alt" type="button">Mark as Medium</button></div>
+      <button id="tnDRec" class="pill alt" type="button" hidden></button>
       <div id="tnDHist"></div>
       <div id="tnDPk"></div>
     </div>
@@ -95,6 +97,16 @@
     <div class="tnTuL" id="tnKitL"></div>
     <div class="kitNew"><input id="tnKitIn" type="text" maxlength="24" placeholder="Name for a new kit" aria-label="New kit name" autocomplete="off"><button id="tnKitAdd" class="pill" type="button">Save as new</button></div>
     <button id="tnKitX" class="pill" type="button">Done</button>
+  </div>
+  <div id="tnPrBg" class="shBg" hidden></div>
+  <div id="tnPrSh" class="sh" role="dialog" aria-label="Drum profile and tone" hidden>
+    <h3>Profile &amp; tone</h3>
+    <div id="tnPrT" class="prT" role="group" aria-label="Style"></div>
+    <div id="tnPrTx" class="prTx"></div>
+    <button id="tnPrGo" class="pill" type="button">Set my targets</button>
+    <div id="tnPrL"></div>
+    <div class="prNote">Starting points from published tuning charts. The size sets the note; head and depth change the character. Hit a drum at the sound you call Medium and press Mark as Medium to fit these numbers to your own drum.</div>
+    <button id="tnPrX" class="pill alt" type="button">Done</button>
   </div>
   <div id="tnKBg" class="shBg" hidden></div>
   <div id="tnK" class="sh" role="dialog" aria-label="Key" hidden>

@@ -477,8 +477,8 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
 .dTgL span{font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums}
 .dBtns{display:flex;gap:8px}
 .dBtns button,.lgStep button{width:48px;height:44px;border-radius:12px;border:1px solid var(--ln);background:var(--card);color:var(--fg);font:700 22px/1 inherit}
-.dBtns2{display:flex;gap:8px}
-#tnTgSet,#tnFree,#tnLgRst,#tnKit{background:var(--card);color:var(--fg);border:1px solid var(--ln)}
+.dBtns2{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+#tnTgSet,#tnFree,#tnMed,#tnPro,#tnPrX,#tnDRec,#tnLgRst,#tnKit{background:var(--card);color:var(--fg);border:1px solid var(--ln)}
 #tnFree.on{background:var(--acc);color:var(--bg);border-color:var(--acc)}
 #tnKit{display:none;max-width:42vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #tune[data-mode=drum] #tnKit{display:inline-flex;align-items:center}
@@ -539,6 +539,28 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
 #tnDEq .hl{border-left:2px solid var(--fg);filter:drop-shadow(0 0 3px #ff9a2e)}
 #tnDEq .eqx{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
 #tnEqTg{position:absolute;bottom:0;transform:translateX(-50%);color:var(--acc);font-weight:600;background:var(--bg);padding:0 4px}
+
+/* drum profile and tone */
+#tnDRec{white-space:pre-line;text-align:center;line-height:1.35;font-size:13px;max-width:100%}
+#tnDRec[hidden]{display:none}
+#tnPrSh{max-height:88%;overflow:auto}
+.prT{display:flex;flex-wrap:wrap;gap:8px}
+.prT button{padding:9px 14px;border-radius:999px;border:1px solid var(--ln);background:var(--bg);color:var(--fg);font:600 14px/1 inherit}
+.prT button.on{background:var(--acc);color:var(--bg);border-color:var(--acc)}
+.prTx{font-size:13px;color:var(--mut);min-height:1.3em}
+.prRow{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:12px;border:1px solid var(--ln);background:var(--bg);margin-bottom:8px}
+.prH{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.prH b{font-size:15px}
+.prO{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+.prC{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.prSz{display:flex;align-items:center;gap:8px}
+.prSz button{width:40px;height:38px;border-radius:10px;border:1px solid var(--ln);background:var(--card);color:var(--fg);font:700 20px/1 inherit}
+.prSz b{min-width:2.4em;text-align:center;font-size:16px}
+.prHd{padding:9px 12px;border-radius:10px;border:1px solid var(--ln);background:var(--card);color:var(--fg);font:600 13px/1 inherit}
+.prL{font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
+.prRs{margin-left:8px;border:0;background:none;color:var(--acc);font:600 12px/1 inherit;text-decoration:underline}
+.prNote{font-size:12px;color:var(--mut);line-height:1.4}
+#tnPrGo:disabled{opacity:.45}
 </style>
 </head>
 <body>
@@ -556,6 +578,7 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
         <button type="button" class="hs" data-d="kick" aria-label="Kick" style="left:51.4%;top:68.9%;width:22.9%"></button>
       </div>
       <div id="tnKitHint">Tap a drum to tune it</div>
+      <button id="tnPro" class="pill alt" type="button" aria-haspopup="dialog">Profile &amp; tone</button>
     </div>
     <div id="tnDrumTop">
       <div class="dHead"><button id="tnDBack" class="pill alt" type="button" aria-label="Back to the kit">‹ Kit</button><b id="tnDName">Snare</b><div class="dSeg" id="tnView" role="group" aria-label="View"><button data-v="tune" class="on" type="button">Tune</button><button data-v="lugs" type="button">Lugs</button></div></div>
@@ -569,7 +592,8 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
     <div id="tnCents"></div>
     <div id="tnDrumTg">
       <div class="dTg"><div class="dTgL"><small>Target</small><b id="tnTgN">A4</b><span id="tnTgH"></span></div><div class="dBtns"><button id="tnTgDn" type="button" aria-label="Target down one semitone">−</button><button id="tnTgUp" type="button" aria-label="Target up one semitone">+</button></div></div>
-      <div class="dBtns2"><button id="tnTgSet" class="pill alt" type="button">Use last hit</button><button id="tnFree" class="pill alt" type="button" aria-pressed="false">Free</button></div>
+      <div class="dBtns2"><button id="tnTgSet" class="pill alt" type="button">Use last hit</button><button id="tnFree" class="pill alt" type="button" aria-pressed="false">Free</button><button id="tnMed" class="pill alt" type="button">Mark as Medium</button></div>
+      <button id="tnDRec" class="pill alt" type="button" hidden></button>
       <div id="tnDHist"></div>
       <div id="tnDPk"></div>
     </div>
@@ -617,6 +641,16 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
     <div class="tnTuL" id="tnKitL"></div>
     <div class="kitNew"><input id="tnKitIn" type="text" maxlength="24" placeholder="Name for a new kit" aria-label="New kit name" autocomplete="off"><button id="tnKitAdd" class="pill" type="button">Save as new</button></div>
     <button id="tnKitX" class="pill" type="button">Done</button>
+  </div>
+  <div id="tnPrBg" class="shBg" hidden></div>
+  <div id="tnPrSh" class="sh" role="dialog" aria-label="Drum profile and tone" hidden>
+    <h3>Profile &amp; tone</h3>
+    <div id="tnPrT" class="prT" role="group" aria-label="Style"></div>
+    <div id="tnPrTx" class="prTx"></div>
+    <button id="tnPrGo" class="pill" type="button">Set my targets</button>
+    <div id="tnPrL"></div>
+    <div class="prNote">Starting points from published tuning charts. The size sets the note; head and depth change the character. Hit a drum at the sound you call Medium and press Mark as Medium to fit these numbers to your own drum.</div>
+    <button id="tnPrX" class="pill alt" type="button">Done</button>
   </div>
   <div id="tnKBg" class="shBg" hidden></div>
   <div id="tnK" class="sh" role="dialog" aria-label="Key" hidden>

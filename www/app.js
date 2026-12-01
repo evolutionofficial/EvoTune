@@ -686,7 +686,89 @@ function createHitTracker(opts = {}) {
 
 return {DRUMS,analyzeHit,createHitTracker};
 })();
-const ET=Object.assign({},__m_fft,__m_notes,__m_pitch,__m_vocal,__m_tunings,__m_source,__m_smooth,__m_chord,__m_scale,__m_drum);
+const __m_drumprofile=(()=>{
+// Drum profile maths: from the size of a drum and the sound the drummer wants, to a target note and lug readings.
+// Pure functions, no browser APIs (same rule as the rest of src/core).
+//
+// Where the numbers come from (published drum tuning charts, rounded):
+//   TABLE  = the centre pitch (the "fundamental" of the head) for Low / Medium / High tuning, per drum size.
+//   LUG    = how much higher a reading taken at a lug (about an inch from the rim) is than that centre pitch: [top, bottom].
+// What is NOT from a published table (my own reading of the qualitative genre advice, so a starting point only):
+//   TONES  = where each style sits between Low (-1), Medium (0) and High (+1) for each kind of drum.
+//   KICK   = only the 22" row exists; other kick sizes scale with 1/diameter.
+// Size is the one thing that moves the pitch in a way that can be calculated (for the same sound, pitch ~ 1/diameter).
+// Head thickness, shell depth and wood change the character and how much tension is needed, not the pitch a style asks for,
+// so they are kept for the drummer's own notes and for the tips, and the calibration anchor (below) absorbs the rest.
+
+// [diameter in inches, low Hz, medium Hz, high Hz]
+const TABLE = {
+  snare: [[13, 190, 210, 235], [14, 175, 200, 225]],
+  rack: [[8, 145, 165, 190], [10, 120, 140, 165], [12, 95, 115, 140], [13, 85, 105, 125]],
+  floor: [[14, 80, 95, 115], [16, 65, 80, 100], [18, 55, 70, 85]],
+  kick: [[22, 50, 60, 70]],
+};
+const LUG = { snare: [1.45, 1.855], rack: [1.6, 1.85], floor: [1.6, 1.75], kick: [1.35, 1.45] };
+
+// What the profile screen offers for each drum: allowed sizes and the size a new kit starts with.
+const SIZES = {
+  snare: { min: 12, max: 15, def: 14 },
+  tom1: { min: 8, max: 14, def: 10 },
+  tom2: { min: 8, max: 14, def: 12 },
+  floor: { min: 13, max: 18, def: 16 },
+  kick: { min: 16, max: 26, def: 22 },
+};
+const HEADS = [['thin', 'Single ply'], ['std', 'Standard'], ['thick', 'Double ply']];
+
+// pos: -1 = Low, 0 = Medium, +1 = High, anything between is a blend.
+const TONES = [
+  { id: 'rock', name: 'Rock', pos: { snare: 0.5, rack: -1, floor: -1, kick: -1 }, text: 'Low toms and kick, a snare that cracks.' },
+  { id: 'pop', name: 'Pop', pos: { snare: 0, rack: 0, floor: 0, kick: 0 }, text: 'Everything in the middle, easy to mix.' },
+  { id: 'funk', name: 'Funk', pos: { snare: 0.75, rack: 0.5, floor: 0.5, kick: 0 }, text: 'Tight, higher toms and a snappy snare.' },
+  { id: 'jazz', name: 'Jazz', pos: { snare: -0.5, rack: 1, floor: 1, kick: 1 }, text: 'High, open toms and kick, a soft snare.' },
+  { id: 'metal', name: 'Metal', pos: { snare: 1, rack: -1, floor: -1, kick: -1 }, text: 'Very low toms and kick, a tight, high snare.' },
+];
+
+const classOf = (id) => (id === 'tom1' || id === 'tom2' ? 'rack' : id);
+
+// Low / Medium / High centre pitch for a drum of this class and diameter: between two known sizes it follows the straight line
+// in log-log (so 11" lands between 10" and 12"), outside the known sizes it scales with 1/diameter from the nearest one.
+function nominal(cls, d) {
+  const rows = TABLE[cls];
+  let a = rows[0], b = rows[rows.length - 1];
+  if (d <= a[0] || rows.length === 1) return [1, 2, 3].map((i) => a[i] * a[0] / d);
+  if (d >= b[0]) return [1, 2, 3].map((i) => b[i] * b[0] / d);
+  for (let k = 0; k < rows.length - 1; k++) if (d >= rows[k][0] && d <= rows[k + 1][0]) { a = rows[k]; b = rows[k + 1]; break; }
+  const t = Math.log(d / a[0]) / Math.log(b[0] / a[0]);
+  return [1, 2, 3].map((i) => Math.exp(Math.log(a[i]) + t * (Math.log(b[i]) - Math.log(a[i]))));
+}
+
+// pos in [-1, 1] -> centre pitch (Hz). anchor = the drummer's own measured "Medium" for this drum (Hz), or null/0 for the table's.
+function pitchAt(cls, d, pos, anchor) {
+  const [lo, mid, hi] = nominal(cls, d);
+  const p = Math.max(-1, Math.min(1, pos));
+  const f = p < 0 ? Math.exp(Math.log(mid) + -p * (Math.log(lo) - Math.log(mid))) : Math.exp(Math.log(mid) + p * (Math.log(hi) - Math.log(mid)));
+  return anchor > 0 ? f * anchor / mid : f;
+}
+
+const toneOf = (id) => TONES.find((t) => t.id === id) || TONES[1];
+
+// drumId: 'snare' | 'tom1' | 'tom2' | 'floor' | 'kick'. d: diameter in inches. toneId: one of TONES. anchor: see pitchAt.
+// -> { fund, top, bottom }: the centre pitch to tune the drum to, and the reading to expect at a lug of the top / bottom head (Hz).
+function recommend(drumId, d, toneId, anchor) {
+  const cls = classOf(drumId), pos = toneOf(toneId).pos[cls];
+  const fund = pitchAt(cls, d, pos, anchor), r = LUG[cls];
+  return { fund, top: fund * r[0], bottom: fund * r[1], pos };
+}
+
+// The anchor for a drum from a hit the drummer calls "Medium": the measured pitch, sanity-limited to a sensible range for the size.
+function anchorFrom(cls, d, measured) {
+  const mid = nominal(cls, d)[1];
+  return measured > mid * 0.5 && measured < mid * 2 ? measured : 0;
+}
+
+return {TABLE,LUG,SIZES,HEADS,TONES,classOf,nominal,pitchAt,toneOf,recommend,anchorFrom};
+})();
+const ET=Object.assign({},__m_fft,__m_notes,__m_pitch,__m_vocal,__m_tunings,__m_source,__m_smooth,__m_chord,__m_scale,__m_drum,__m_drumprofile);
 /* ===== src/lib/evomic.js ===== */
 /* EvoMic: one dependable microphone for every Evo app.
    Plain script, no dependencies: copy this single file into any app (it defines the global `EvoMic`).
@@ -1299,7 +1381,8 @@ const TuneStr=(()=>{
   /* EvoMic brings the microphone back by itself (ended track, suspended audio, background, calls, dead stream) and listens for taps. */
   const begin=async()=>{await TuneMic.start();if(!raf){hist=[];tick()}};
   $('#tnLib').onclick=()=>settingsOpen();
-  begin();
+  window.__tuneRun={start:begin,stop:()=>{cancelAnimationFrame(raf);raf=0;paused=false;TuneMic.stop()}};   /* EvoTune inside another app (tools/build-embed.mjs) starts and stops the microphone with its page */
+  if(!window.__EMBED_HOST)begin();
 })();
 /* ===== src/app/52-tune-chart.js ===== */
 /* Chord family chart (Vocal tab): a piano-shaped chart of the chords of a major key. Tap = play (one chord at a time),
@@ -1567,8 +1650,8 @@ window.TuneDrum=(()=>{
     if(S.view!=='lugs')S.view='tune';
     S.free=!!S.free;
     if(!S.kits||typeof S.kits!=='object'||Array.isArray(S.kits))S.kits={};
-    for(const n of Object.keys(S.kits)){const k=S.kits[n];if(!k||typeof k!=='object')delete S.kits[n];else{if(!k.t||typeof k.t!=='object')k.t={};if(!k.l||typeof k.l!=='object')k.l={}}}
-    if(!Object.keys(S.kits).length)S.kits['My kit']={t:{},l:{}};
+    for(const n of Object.keys(S.kits)){const k=S.kits[n];if(!k||typeof k!=='object')delete S.kits[n];else{if(!k.t||typeof k.t!=='object')k.t={};if(!k.l||typeof k.l!=='object')k.l={};if(!k.p||typeof k.p!=='object')k.p={};if(!k.c||typeof k.c!=='object')k.c={};if(typeof k.tone!=='string'||!ET.TONES.some(t=>t.id===k.tone))k.tone=null}}
+    if(!Object.keys(S.kits).length)S.kits['My kit']={t:{},l:{},p:{},c:{},tone:null};
     if(!S.kits[S.kit])S.kit=Object.keys(S.kits)[0];
   };fix();
   const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
@@ -1640,12 +1723,13 @@ window.TuneDrum=(()=>{
     if(meas.length>=2){const sp=(Math.max(...meas)-Math.min(...meas))*100;s='Spread '+Math.round(sp)+' cents'+(meas.length===N?(sp<=15?' · even':' · adjust the red and yellow lugs'):'')}
     else s='Hit each lug in turn. Bars show how far each is from the average.';
     if(meas.length&&!S.free)s+='\nAverage '+nm(avg)+', '+sg(Math.round((avg-target())*100))+' cents from the target';
+    if(toneId()){const r=rec(S.drum);s+=(s?'\n':'')+'Top lugs should read about '+Math.round(r.top)+' Hz for '+ET.toneOf(toneId()).name}
     $('#tnLgSum').textContent=s;
     msg('');
   };
   const lugHit=()=>{const L=lg(),N=lugN();L.f[L.cur]=last.f;L.cur=(L.cur+1)%N;lugDraw()};
 
-  const redraw=()=>{drawTop();drawTarget();if(screen==='drum'){if(S.view==='lugs')lugDraw();else showTune()}};
+  const redraw=()=>{drawTop();drawTarget();drawRec();if(screen==='drum'){if(S.view==='lugs')lugDraw();else showTune()}};
 
   /* ---------- 12-band live meter (log-spaced over the drum's range), with the target and the last hit marked ---------- */
   const NB=12,eqBox=$('#tnDEq'),hann=(()=>{const n=8192,w=new Float64Array(n);for(let i=0;i<n;i++)w[i]=0.5-0.5*Math.cos(2*Math.PI*i/(n-1));return w})();
@@ -1713,6 +1797,57 @@ window.TuneDrum=(()=>{
   const lugStep=d=>{kit().l[tk()]=Math.max(4,Math.min(12,lugN()+d));save();lugDraw()};
   $('#tnLgDn').onclick=()=>lugStep(-1);$('#tnLgUp').onclick=()=>lugStep(1);
 
+  /* ---------- profile and tone: sizes of the drums -> a suggested note for each, for the style the drummer picks ---------- */
+  const SZ=ET.SIZES,HD=ET.HEADS;
+  const prof=id=>{const p=kit().p[id]||{},z=SZ[id];return{d:p.d>=z.min&&p.d<=z.max?p.d:z.def,h:HD.some(x=>x[0]===p.h)?p.h:'std'}};
+  const anch=id=>{const v=kit().c[id];return v>0?v:0};
+  const toneId=()=>kit().tone||null;
+  const rec=id=>ET.recommend(id,prof(id).d,toneId()||'pop',anch(id));
+  const fitHz=(id,f)=>{const d=D.find(x=>x.id===id);return Math.max(d.lo*1.03,Math.min(d.hi*0.97,f))};     /* keep the suggestion inside what the microphone can read for this drum */
+  const drawRec=()=>{
+    const b=$('#tnDRec'),t=toneId();
+    if(!t){b.hidden=true;return}
+    const r=rec(S.drum),f=fitHz(S.drum,r.fund);
+    b.hidden=false;b.dataset.f=f;
+    b.textContent=ET.toneOf(t).name+', '+prof(S.drum).d+'″: aim for '+Math.round(f)+' Hz ('+tLabel(ET.freqToMidi(f,a4()))+')\nLug reading about '+Math.round(r.top)+' Hz top · '+Math.round(r.bottom)+' Hz bottom. Tap to use.';
+  };
+  const prDraw=()=>{
+    const t=toneId();
+    $('#tnPrT').innerHTML=ET.TONES.map(x=>'<button type="button" data-t="'+x.id+'" aria-pressed="'+(x.id===t)+'" class="'+(x.id===t?'on':'')+'">'+x.name+'</button>').join('');
+    $('#tnPrTx').textContent=t?ET.toneOf(t).text:'Choose a style to get a suggested note for each drum.';
+    $('#tnPrGo').disabled=!t;
+    $('#tnPrL').innerHTML=D.slice().sort((a,b)=>['snare','tom1','tom2','floor','kick'].indexOf(a.id)-['snare','tom1','tom2','floor','kick'].indexOf(b.id)).map(d=>{
+      const p=prof(d.id),r=rec(d.id),f=fitHz(d.id,r.fund),hn=HD.find(x=>x[0]===p.h)[1];
+      return '<div class="prRow"><div class="prH"><b>'+d.name+'</b><span class="prO">'+(t?Math.round(f)+' Hz · '+nm(ET.freqToMidi(f,a4())):'–')+'</span></div>'
+        +'<div class="prC"><div class="prSz"><button type="button" data-id="'+d.id+'" data-a="-1" aria-label="'+d.name+' smaller">−</button><b>'+p.d+'″</b><button type="button" data-id="'+d.id+'" data-a="1" aria-label="'+d.name+' bigger">+</button></div>'
+        +'<button type="button" class="prHd" data-hd="'+d.id+'" aria-label="'+d.name+' head">'+hn+'</button></div>'
+        +(t?'<small class="prL">Lug reading: top '+Math.round(r.top)+' Hz · bottom '+Math.round(r.bottom)+' Hz'+(anch(d.id)?' · fitted to your drum<button type="button" class="prRs" data-rs="'+d.id+'">reset</button>':'')+'</small>':'')+'</div>';
+    }).join('');
+  };
+  const prOpen=o=>{$('#tnPrSh').hidden=!o;$('#tnPrBg').hidden=!o;if(o)prDraw()};
+  $('#tnPro').onclick=()=>prOpen(true);$('#tnPrX').onclick=$('#tnPrBg').onclick=()=>prOpen(false);
+  $('#tnPrT').onclick=e=>{const b=e.target.closest('button');if(!b)return;kit().tone=b.dataset.t;save();prDraw();drawRec()};
+  $('#tnPrL').onclick=e=>{
+    const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.a){const id=b.dataset.id,z=SZ[id],p=prof(id),d=Math.max(z.min,Math.min(z.max,p.d+(+b.dataset.a)));kit().p[id]={d,h:p.h};delete kit().c[id];save();prDraw();drawRec();return}   /* a new size makes an old fit meaningless */
+    if(b.dataset.hd){const id=b.dataset.hd,p=prof(id),i=HD.findIndex(x=>x[0]===p.h);kit().p[id]={d:p.d,h:HD[(i+1)%HD.length][0]};save();prDraw();return}
+    if(b.dataset.rs){delete kit().c[b.dataset.rs];save();prDraw();drawRec()}
+  };
+  $('#tnPrGo').onclick=()=>{
+    if(!toneId())return;
+    for(const d of D)kit().t[d.id+'.top']=Math.round(ET.freqToMidi(fitHz(d.id,rec(d.id).fund),a4())*100)/100;
+    S.free=false;save();redraw();prOpen(false);
+    if(typeof note==='function')note('Targets set for '+ET.toneOf(toneId()).name);
+  };
+  $('#tnDRec').onclick=()=>setTarget(ET.freqToMidi(+$('#tnDRec').dataset.f,a4()));
+  $('#tnMed').onclick=()=>{
+    if(!last){if(typeof note==='function')note('Hit the drum first, then press Mark as Medium.');return}
+    const a=ET.anchorFrom(ET.classOf(S.drum),prof(S.drum).d,last.f);
+    if(!a){if(typeof note==='function')note('That note is far from a '+prof(S.drum).d+'″ drum. Check the size in Profile & tone.');return}
+    kit().c[S.drum]=a;save();redraw();
+    if(typeof note==='function')note('Saved: this drum\'s Medium is '+Math.round(a)+' Hz');
+  };
+
   /* ---------- kits ---------- */
   let askDel=-1,askT=0;
   const kitDraw=()=>{
@@ -1731,7 +1866,7 @@ window.TuneDrum=(()=>{
   const addKit=()=>{
     let n=$('#tnKitIn').value.trim().replace(/\s+/g,' ').slice(0,24);if(!n)n='Kit '+(Object.keys(S.kits).length+1);
     const base=n;let k=2;while(S.kits[n])n=base+' '+k++;
-    S.kits[n]={t:Object.assign({},kit().t),l:Object.assign({},kit().l)};S.kit=n;save();$('#tnKitIn').value='';
+    S.kits[n]={t:Object.assign({},kit().t),l:Object.assign({},kit().l),p:JSON.parse(JSON.stringify(kit().p)),c:Object.assign({},kit().c),tone:kit().tone};S.kit=n;save();$('#tnKitIn').value='';
     redraw();kitDraw();if(typeof note==='function')note('Saved the kit "'+n+'"');
   };
   $('#tnKitAdd').onclick=addKit;$('#tnKitIn').addEventListener('keydown',e=>{if(e.key==='Enter')addKit()});

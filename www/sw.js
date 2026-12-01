@@ -1,4 +1,4 @@
-const V='evotune-app-4-76bc62fb',F='evotune-fonts';
+const V='evotune-app-4-0da7189d',F='evotune-fonts';
 const SHELL=['./','app.js','manifest.webmanifest','config.js','legal.js','vendor/supabase.js','icon-192.png','icon-512.png','apple-touch-icon.png','img/drum-kit.webp','img/drum-snare.webp','img/drum-tom1.webp','img/drum-tom2.webp','img/drum-floor.webp','img/drum-kick.webp'];
 /* v167: Safari refuses a page the service worker answers with a redirected response ("Response served by service worker has
    redirections"). The host redirects /index.html to /, so the shell is cached as ./ only, and any redirected response is rebuilt. */

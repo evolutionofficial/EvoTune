@@ -21,7 +21,7 @@ const EvoTuneEmbed=(()=>{window.__EMBED_HOST=true;
     if(modes.length<2)bar.remove();
     /* the screens of modes this app does not offer are taken out again (their code has already wired them up and never touches them in another mode) */
     const rm=ids=>ids.forEach(i=>{const e=document.getElementById(i);if(e)e.remove()});
-    if(!modes.includes('drum'))rm(['tnKitPick','tnDrumTop','tnDEq','tnDrumTg','tnLugs','tnKitBg','tnKitSh','tnKit']);
+    if(!modes.includes('drum'))rm(['tnKitPick','tnDrumTop','tnDEq','tnDrumTg','tnLugs','tnKitBg','tnKitSh','tnKit','tnPrBg','tnPrSh']);
     if(!modes.some(m=>m==='guitar'||m==='bass'))rm(['tnStr','tnStrHint','tnTu','tnTuBg','tnPre','tnGtrSnd']);
     if(!modes.includes('chord'))rm(['tnChord','tnChHold','tnKeyRst']);
     if(!modes.includes('vocal'))rm(['tnDo','tnPiano','tnK','tnKBg','tnW','tnWBg','tnS','tnSBg','tnQ','tnQBg']);
