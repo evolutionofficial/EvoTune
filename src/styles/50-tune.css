@@ -156,3 +156,10 @@ html[data-meter=bars] #tnMeter svg{display:none}
 html[data-meter=bars] #tnMeter .bars{display:flex}
 html[data-meter=bars] #tnMeter{aspect-ratio:300/130;margin-bottom:22px;cursor:pointer}
 html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
+
+/* hear a string */
+#tnStrHint{display:none;color:var(--mut);font-size:13px;text-align:center;margin-top:-4px}
+#tune[data-mode=guitar] #tnStrHint,#tune[data-mode=bass] #tnStrHint{display:block}
+#tnGtrSnd{display:none;background:var(--card);color:var(--fg);border:1px solid var(--ln)}
+#tune[data-mode=guitar] #tnGtrSnd{display:inline-flex}
+#tnStr button.pl{box-shadow:0 0 0 2px var(--acc)}
