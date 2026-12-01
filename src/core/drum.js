@@ -10,11 +10,11 @@ import { fft } from './fft.js';
 // Search range (Hz) and a typical starting note per drum. piano = the keys shown for choosing a target (MIDI numbers, C to C).
 // wait = how long after the hit to listen (ms): low drums need a longer slice to tell the note from the modes above it. lugs = typical lug count. The drummer's own targets are saved by the app; `def` is only where a new kit starts.
 export const DRUMS = [
-  { id: 'snare', name: 'Snare', lo: 120, hi: 540, def: 69, wait: 150, lugs: 10, piano: [48, 72] },
-  { id: 'tom1', name: 'Tom 1', lo: 85, hi: 340, def: 57, wait: 170, lugs: 6, piano: [48, 72] },
-  { id: 'tom2', name: 'Tom 2', lo: 70, hi: 270, def: 53, wait: 190, lugs: 8, piano: [36, 60] },
-  { id: 'floor', name: 'Floor', lo: 50, hi: 215, def: 48, wait: 230, lugs: 8, piano: [36, 60] },
-  { id: 'kick', name: 'Kick', lo: 32, hi: 135, def: 31, wait: 260, lugs: 8, piano: [24, 48] },
+  { id: 'snare', name: 'Snare', lo: 100, hi: 540, def: 48, wait: 150, lugs: 10, piano: [48, 72] },
+  { id: 'tom1', name: 'Tom 1', lo: 85, hi: 340, def: 55, wait: 170, lugs: 6, piano: [48, 72] },
+  { id: 'tom2', name: 'Tom 2', lo: 70, hi: 270, def: 50, wait: 190, lugs: 8, piano: [36, 60] },
+  { id: 'floor', name: 'Floor', lo: 45, hi: 215, def: 35, wait: 230, lugs: 8, piano: [36, 60] },
+  { id: 'kick', name: 'Kick', lo: 32, hi: 135, def: 35, wait: 260, lugs: 8, piano: [24, 48] },
 ];
 
 // x: the ringing part of one hit (Float32Array), sr: sample rate, range: { lo, hi } in Hz.
