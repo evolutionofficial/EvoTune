@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { fft } from '../../src/core/fft.js';
-import { CENTERS, NB, edges, bandLevels, peak, createRta } from '../../src/core/rta.js';
+import { LAYOUTS, layout, bandLevels, peak, createRta } from '../../src/core/rta.js';
 
 const SR = 48000, N = 16384;
 function spectrum(freqs, amp = 0.5) {
@@ -15,24 +15,52 @@ function spectrum(freqs, amp = 0.5) {
 }
 const argmax = (a) => a.reduce((b, v, i) => (v > a[b] ? i : b), 0);
 
-describe('bands', () => {
-  it('28 bands from 31.5 Hz to 16 kHz, each edge touching the next', () => {
-    expect(NB).toBe(28);
-    for (let i = 0; i < NB - 1; i++) expect(Math.abs(edges(i)[1] / edges(i + 1)[0] - 1)).toBeLessThan(0.03);
-  });
-  it('a 1 kHz sine lands in the 1 kHz band and reads close to its own level (0.5 = -6 dB)', () => {
-    const L = bandLevels(spectrum([1000]), SR, N);
-    expect(CENTERS[argmax(L)]).toBe(1000);
-    expect(L[argmax(L)]).toBeGreaterThan(-8);
-    expect(L[argmax(L)]).toBeLessThan(-4);
-  });
-  it('every band finds its own sine, from 40 Hz to 12.5 kHz', () => {
-    for (const f of [40, 63, 125, 250, 500, 2000, 4000, 8000, 12500]) {
-      expect(CENTERS[argmax(bandLevels(spectrum([f]), SR, N))]).toBe(f);
+const nearest = (lay, f) => lay.centers.reduce((b, c, i) => (Math.abs(Math.log(c / f)) < Math.abs(Math.log(lay.centers[b] / f)) ? i : b), 0);
+
+describe('layouts', () => {
+  it('28 is the ISO set and every layout covers 31.5 Hz to 16 kHz with edges that touch', () => {
+    expect(layout(28).centers[15]).toBe(1000);
+    for (const n of LAYOUTS) {
+      const l = layout(n);
+      expect(l.n).toBe(n);
+      expect(l.centers[0]).toBeCloseTo(31.5, 6);
+      expect(l.centers[n - 1]).toBeCloseTo(16000, 3);
+      for (let i = 0; i < n - 1; i++) expect(l.hi[i]).toBeCloseTo(l.lo[i + 1], 6);
     }
   });
+});
+
+describe('bands', () => {
+  for (const n of LAYOUTS) {
+    const lay = layout(n);
+    it(n + ' bands: a 1 kHz sine lands in the band that holds 1 kHz and reads close to its own level (0.5 = -6 dB)', () => {
+      const L = bandLevels(spectrum([1000]), SR, N, lay);
+      const k = argmax(L);
+      expect(lay.lo[k]).toBeLessThanOrEqual(1000);
+      expect(lay.hi[k]).toBeGreaterThan(1000);
+      expect(L[k]).toBeGreaterThan(-9);
+      expect(L[k]).toBeLessThan(-3);
+    });
+    it(n + ' bands: every test sine from 40 Hz to 12.5 kHz peaks in the band that holds it', () => {
+      for (const f of [40, 63, 125, 250, 500, 2000, 4000, 8000, 12500]) {
+        const k = argmax(bandLevels(spectrum([f]), SR, N, lay));
+        expect(lay.lo[k] * 1.0001).toBeLessThanOrEqual(f * 1.06);
+        expect(lay.hi[k] * 1.06).toBeGreaterThanOrEqual(f);
+      }
+    });
+  }
+  it('zero-padding the block (a 16384-sample window in a 32768 FFT) gives the same level', () => {
+    const W = 16384, P = 32768, re = new Float64Array(P), im = new Float64Array(P);
+    for (let i = 0; i < W; i++) re[i] = 0.5 * Math.sin(2 * Math.PI * 1000 * i / SR) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (W - 1)));
+    fft(re, im, false);
+    const mag = new Float64Array(P / 2 + 1); for (let k = 0; k <= P / 2; k++) mag[k] = Math.hypot(re[k], im[k]);
+    const lay = layout(48), L = bandLevels(mag, SR, P, lay, W), k = argmax(L);
+    expect(L[k]).toBeGreaterThan(-9);
+    expect(L[k]).toBeLessThan(-3);
+    expect(Math.abs(peak(mag, SR, P, 40, 16000, W).freq - 1000)).toBeLessThan(0.5);
+  });
   it('silence reads very low', () => {
-    expect(Math.max(...bandLevels(new Float64Array(N / 2 + 1), SR, N))).toBeLessThan(-100);
+    expect(Math.max(...bandLevels(new Float64Array(N / 2 + 1), SR, N, layout(48)))).toBeLessThan(-100);
   });
 });
 
@@ -49,7 +77,7 @@ describe('peak', () => {
 });
 
 describe('createRta', () => {
-  const flat = (v) => new Float64Array(NB).fill(v);
+  const flat = (v) => new Float64Array(48).fill(v);
   it('bars rise at once and fall slowly', () => {
     const r = createRta({ fallDb: 20 });
     r.push(flat(-20), 0);

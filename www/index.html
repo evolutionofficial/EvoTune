@@ -571,14 +571,15 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
 #tnRtaF{font-size:34px;line-height:1.1;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 #tnRtaN{font-size:16px;color:var(--mut);font-variant-numeric:tabular-nums}
 #tnRtaBox{position:relative;width:min(94vw,420px);height:220px}
-#tnRtaBox .rtaB,#tnRtaBox .rtaP{position:absolute;inset:0;display:flex;gap:2px;align-items:stretch}
+#tnRtaBox .rtaB,#tnRtaBox .rtaP{position:absolute;inset:0;display:flex;gap:var(--g,2px);align-items:stretch}
 #tnRtaBox .rtaB b{flex:1;position:relative;border-radius:3px;background:rgba(240,160,75,.08);overflow:hidden}
 #tnRtaBox .rtaB i{position:absolute;left:0;right:0;bottom:0;height:0;background:var(--acc);opacity:.75;border-radius:2px}
 #tnRtaBox .rtaB b.top i{background:#ff9a2e;opacity:1;box-shadow:0 0 10px #ff9a2e}
 #tnRtaBox .rtaP{pointer-events:none}
 #tnRtaBox .rtaP u{flex:1;position:relative;text-decoration:none}
 #tnRtaBox .rtaP u::after{content:'';position:absolute;left:0;right:0;bottom:var(--p,0%);height:2px;background:var(--fg);opacity:.85}
-#tnRtaX{display:flex;justify-content:space-between;width:min(94vw,420px);font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
+#tnRtaX{position:relative;width:min(94vw,420px);height:16px;font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
+#tnRtaX span{position:absolute;top:0;transform:translateX(-50%)}
 #tnRtaFz,#tnRtaRs{background:var(--card);color:var(--fg);border:1px solid var(--ln)}
 #tnRtaFz.on{background:var(--acc);color:var(--bg);border-color:var(--acc)}
 #tnRtaHint{font-size:12px;color:var(--mut);text-align:center;max-width:34ch;line-height:1.4}
@@ -608,7 +609,8 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
     <div id="tnRta">
       <div id="tnRtaPk" aria-live="off"><small>Peak</small><b id="tnRtaF">–</b><span id="tnRtaN"></span></div>
       <div id="tnRtaBox" aria-hidden="true"><div class="rtaB"></div><div class="rtaP"></div></div>
-      <div id="tnRtaX" aria-hidden="true"><span>31</span><span>125</span><span>500</span><span>2k</span><span>8k</span><span>16k</span></div>
+      <div id="tnRtaX" aria-hidden="true"></div>
+      <div class="dSeg" id="tnRtaSeg" role="group" aria-label="Number of bands"><button data-n="28" type="button">28</button><button data-n="48" type="button">48</button><button data-n="60" type="button">60</button></div>
       <div class="dBtns2"><button id="tnRtaFz" class="pill alt" type="button" aria-pressed="false">Freeze</button><button id="tnRtaRs" class="pill alt" type="button">Reset peaks</button></div>
       <div id="tnRtaHint">The phone microphone is not calibrated. Use it to compare, and to find the frequency that sticks out.</div>
     </div>

@@ -4,31 +4,42 @@
 // Levels are in dB relative to a full-scale sine (a sine at full scale reads about 0 dB). The phone microphone is not calibrated and
 // rolls off at the bottom, so the numbers are good for comparing (before / after, which band sticks out) and not for absolute level.
 
-// ISO 1/3-octave centre frequencies, 31.5 Hz to 16 kHz.
-export const CENTERS = [31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000];
-export const NB = CENTERS.length;
-const R = Math.pow(2, 1 / 6);                                   // half a third-octave, as a ratio
-export const edges = (i) => [CENTERS[i] / R, CENTERS[i] * R];
+// Band layouts. 28 = the ISO 1/3-octave centres, 31.5 Hz to 16 kHz. Any other count (48, 60 ...) spaces that many centres evenly on a log
+// scale over the same range, so every layout covers the same span and a band's edges are the geometric midpoints to its neighbours.
+export const ISO = [31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000];
+export const LAYOUTS = [28, 48, 60];
+export function layout(n) {
+  let centers;
+  if (n === ISO.length) centers = ISO.slice();
+  else { const r = Math.pow(16000 / 31.5, 1 / (n - 1)); centers = Array.from({ length: n }, (_, i) => 31.5 * Math.pow(r, i)); }
+  const lo = [], hi = [];
+  for (let i = 0; i < n; i++) {
+    const down = i ? Math.sqrt(centers[i] * centers[i - 1]) : centers[0] / Math.sqrt(centers[1] / centers[0]);
+    const up = i < n - 1 ? Math.sqrt(centers[i] * centers[i + 1]) : centers[i] * Math.sqrt(centers[i] / centers[i - 1]);
+    lo.push(down); hi.push(up);
+  }
+  return { n, centers, lo, hi };
+}
 
-// mag: magnitudes of a Hann-windowed block (bins 0..N/2) from a block of N samples; sr: sample rate.
-// -> Float64Array(NB) of dB. Energy of the bins in each band (so a band with more bins does not look louder), scaled so that a
-// steady sine of amplitude A reads 20*log10(A). A band narrower than one bin takes the nearest bin.
-export function bandLevels(mag, sr, N) {
-  const out = new Float64Array(NB), hz = sr / N, last = mag.length - 1, scale = N / 4;
-  for (let i = 0; i < NB; i++) {
-    const [lo, hi] = edges(i);
-    let k0 = Math.ceil(lo / hz), k1 = Math.floor(hi / hz), e = 0;
-    if (k1 < k0) { k0 = k1 = Math.max(1, Math.min(last, Math.round(CENTERS[i] / hz))); }
+// mag: magnitudes (bins 0..N/2) of a Hann-windowed block of `win` samples, zero-padded to an FFT of N points (N >= win; padding only
+// smooths the picture between bins). sr: sample rate. lay: a layout().
+// -> Float64Array(n) of dB. Energy of the bins in each band (so a wide band does not look louder), scaled so a steady sine of
+// amplitude A reads 20*log10(A). A band narrower than one bin takes the bin nearest its centre.
+export function bandLevels(mag, sr, N, lay, win = N) {
+  const out = new Float64Array(lay.n), hz = sr / N, last = mag.length - 1, scale = win / 4, pad = N / win;
+  for (let i = 0; i < lay.n; i++) {
+    let k0 = Math.ceil(lay.lo[i] / hz), k1 = Math.floor(lay.hi[i] / hz), e = 0;
+    if (k1 < k0) k0 = k1 = Math.max(1, Math.min(last, Math.round(lay.centers[i] / hz)));
     k0 = Math.max(1, k0); k1 = Math.min(last, k1);
     for (let k = k0; k <= k1; k++) e += mag[k] * mag[k];
-    out[i] = 20 * Math.log10(Math.sqrt(e / 1.5) / scale + 1e-9);
+    out[i] = 20 * Math.log10(Math.sqrt(e / 1.5 / pad) / scale + 1e-9);
   }
   return out;
 }
 
 // The strongest peak between lo and hi Hz, placed with a parabola through the log magnitudes (a fraction of a bin).
 // -> { freq, db } or null when there is nothing but silence there.
-export function peak(mag, sr, N, lo = 40, hi = 16000) {
+export function peak(mag, sr, N, lo = 40, hi = 16000, win = N) {
   const hz = sr / N, last = mag.length - 2;
   const k0 = Math.max(2, Math.floor(lo / hz)), k1 = Math.min(last, Math.ceil(hi / hz));
   let bk = -1, bm = 0;
@@ -36,7 +47,7 @@ export function peak(mag, sr, N, lo = 40, hi = 16000) {
   if (bk < 0) return null;
   const a = Math.log(mag[bk - 1] + 1e-30), b = Math.log(mag[bk] + 1e-30), c = Math.log(mag[bk + 1] + 1e-30), d = a - 2 * b + c;
   const delta = d < 0 ? Math.max(-1, Math.min(1, 0.5 * (a - c) / d)) : 0;
-  return { freq: (bk + delta) * hz, db: 20 * Math.log10(bm / (N / 4) + 1e-9) };
+  return { freq: (bk + delta) * hz, db: 20 * Math.log10(bm / (win / 4) + 1e-9) };
 }
 
 // Smoothing for the bars and the peak-hold marks. push(db, nowMs) -> { bars, peaks } (dB per band).
@@ -44,7 +55,7 @@ export function peak(mag, sr, N, lo = 40, hi = 16000) {
 //   peaks stay where the bar was highest for holdMs, then fall at peakFall dB per second
 //   freeze(true) keeps the last picture until freeze(false); reset() clears the held peaks
 export function createRta(opts = {}) {
-  const o = Object.assign({ fallDb: 24, holdMs: 1500, peakFall: 12, floorDb: -100 }, opts);
+  const o = Object.assign({ n: 48, fallDb: 24, holdMs: 1500, peakFall: 12, floorDb: -100 }, opts), NB = o.n;
   const bars = new Float64Array(NB).fill(o.floorDb), peaks = new Float64Array(NB).fill(o.floorDb), t = new Float64Array(NB);
   let last = null, frozen = false;
   return {
