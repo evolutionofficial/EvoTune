@@ -71,7 +71,7 @@ export function createChordAnalyzer(opts = {}) {
     if (rms < MIN_RMS || n === 0) { quiet++; return state(); }
     quiet = 0;
     const u = chroma.map((x) => x / n);
-    if (!have) { sm = Float64Array.from(u); have = true; } else for (let i = 0; i < 12; i++) sm[i] = 0.78 * sm[i] + 0.22 * u[i];
+    if (!have) { sm = Float64Array.from(u); have = true; } else for (let i = 0; i < 12; i++) sm[i] = 0.68 * sm[i] + 0.32 * u[i];
     for (let i = 0; i < 12; i++) keyAcc[i] = keyAcc[i] * 0.9985 + u[i];
     keyW = keyW * 0.9985 + 1;
     return state();
@@ -101,7 +101,7 @@ export function createChordAnalyzer(opts = {}) {
     } else { pending = null; curScore = curNow.score; }
     const curS = scored.find((s) => s.root === cur.root && s.q === cur.q);
     const second = scored.find((s) => !(s.root === cur.root && s.q === cur.q) && !(s.root === cur.root && (SEVENTH[s.q] !== undefined || SEVENTH[cur.q] !== undefined)));
-    const conf = Math.max(0, Math.min(1, (curS.score - 0.55) / 0.4)) * Math.min(1, 0.6 + (curS.score - second.score) * 6);
+    const conf = Math.max(0, Math.min(1, (curS.score - 0.55) / 0.4)) * Math.max(0.2, Math.min(1, 0.6 + (curS.score - second.score) * 6));
     const suggestion = null;
     return { chord: cur, confidence: conf, candidates: scored.slice(0, 3), suggestion, keys: keys(), silent: quiet > 6 };
   }
