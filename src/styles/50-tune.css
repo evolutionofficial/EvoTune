@@ -1,13 +1,16 @@
 /* EvoTune: tuner screen */
-#tune{display:none;flex-direction:column}
+#tune{display:none;flex-direction:column;height:100vh;height:100dvh}
 #tune.on{display:flex}
+#tune>.hd,#tnModes,#tnBar{flex:none}
 #tnModes{display:flex;gap:6px;padding:8px 14px;overflow-x:auto;scrollbar-width:none}
 #tnModes button{flex:0 0 auto;padding:8px 14px;border-radius:999px;border:1px solid var(--ln);background:var(--card);color:var(--mut);font:600 14px/1 inherit}
 #tnModes button.on{color:var(--bg);background:var(--acc);border-color:var(--acc)}
 #tnModes button:disabled{opacity:.4}
-#tnBody{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:0 20px}
+#tnBody{flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;align-items:center;gap:14px;padding:0 20px 12px}
+#tnBody::before,#tnBody::after{content:'';flex:1 0 0}   /* centres short content, lets tall content scroll instead of squeezing the buttons */
+#tnBody>*{flex-shrink:0}
 #tnNote{display:flex;align-items:flex-start;line-height:1}
-#tnName{font-size:min(34vw,168px);font-weight:700;letter-spacing:-.03em;transition:color .12s}
+#tnName{font-size:min(34vw,168px,24dvh);font-weight:700;letter-spacing:-.03em;transition:color .12s}
 #tnOct{font-size:min(9vw,40px);margin-top:.5em;color:var(--mut)}
 #tnHz{font-size:18px;color:var(--mut);min-height:1.4em;font-variant-numeric:tabular-nums}
 #tnMeter{position:relative;width:min(88vw,380px);aspect-ratio:300/160;margin-top:4px}
@@ -22,7 +25,7 @@
 #tnCents{font-size:22px;font-weight:600;min-height:1.3em;font-variant-numeric:tabular-nums}
 #tune.ok #tnName,#tune.ok #tnCents{color:#7ddc8a}
 #tnMsg{font-size:14px;color:var(--mut);text-align:center;min-height:1.4em}
-#tnBar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px calc(14px + env(safe-area-inset-bottom))}
+#tnBar{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 10px;padding:12px 16px calc(14px + env(safe-area-inset-bottom))}
 #tnRefL{color:var(--mut);font-size:14px}
 #tnRef{background:var(--card);color:var(--fg);border:1px solid var(--ln);border-radius:8px;padding:6px}
 #tune.held #tnNote,#tune.held #tnHz,#tune.held #tnCents{opacity:.45}
@@ -119,7 +122,7 @@
 .shGrid button.on{border-color:var(--acc);color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
 #tnChord.tent #tnCh{opacity:.42}
 #tnChord.tent #tnChSub{color:var(--mut)}
-/* Possible Do (Vocal tab) */
+/* Possible Key (Vocal tab) */
 #tnDo{display:none;flex-direction:column;align-items:center;gap:6px;width:100%;margin-top:4px}
 #tune[data-mode=vocal] #tnDo{display:flex}
 #tnDo .doHead{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 10px;font-size:13px;color:var(--mut)}
@@ -140,3 +143,16 @@
 #tnWL .wRow b{font-size:15px}
 #tnWL .wRow.ok b{color:var(--acc)}
 #tnWL .wRow.no b{color:var(--fg)}
+
+/* Meter style: analog needle (default) or neon bars */
+#tnMeter .bars{display:none;position:absolute;inset:0 0 14px;align-items:flex-end;gap:4px;padding:0 2px}
+#tnMeter .bars i{flex:1;height:calc(var(--h)*100%);border-radius:4px;background:var(--col);opacity:.16;transition:opacity .12s,box-shadow .12s}
+#tnMeter .bars i.l2{opacity:.3}
+#tnMeter .bars i.l1{opacity:.55}
+#tnMeter .bars i.on{opacity:1;box-shadow:0 0 8px var(--col),0 0 20px var(--col)}
+#tnMeter .bars::after{content:'♭';position:absolute;left:2px;bottom:-22px;color:var(--mut);font:700 16px system-ui}
+#tnMeter .bars::before{content:'♯';position:absolute;right:2px;bottom:-22px;color:var(--mut);font:700 16px system-ui}
+html[data-meter=bars] #tnMeter svg{display:none}
+html[data-meter=bars] #tnMeter .bars{display:flex}
+html[data-meter=bars] #tnMeter{aspect-ratio:300/130;margin-bottom:22px;cursor:pointer}
+html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}

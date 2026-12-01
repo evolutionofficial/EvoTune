@@ -2,7 +2,7 @@
 const APP_VER='4',APP_REL='0.5'; /* APP_VER = build (cache) number; APP_REL = the version people see */
 const $=s=>document.querySelector(s);
 const E=(t,c,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!=null)e.textContent=h;return e};
-const PREF=(()=>{const o={theme:'dark',lang:'en'};try{Object.assign(o,JSON.parse(localStorage.getItem('evotune.prefs')||'{}'))}catch(e){}return o})();
+const PREF=(()=>{const o={theme:'dark',lang:'en',meter:'needle'};try{Object.assign(o,JSON.parse(localStorage.getItem('evotune.prefs')||'{}'))}catch(e){}return o})();
 const prefSave=()=>{try{localStorage.setItem('evotune.prefs',JSON.stringify(PREF))}catch(e){}};
 /* L(en, id): English now, Indonesian later (the id text is already supplied where it exists) */
 const L=(en,id)=>PREF.lang==='id'&&id?id:en;
@@ -11,6 +11,8 @@ const themeNow=()=>PREF.theme==='auto'?(lightMQ&&lightMQ.matches?'light':'dark')
 function applyTheme(){const t=themeNow();document.documentElement.dataset.theme=t;const m=document.querySelector('meta[name=theme-color]');if(m)m.content=t==='light'?'#faf6f0':'#15110e'}
 if(lightMQ&&lightMQ.addEventListener)lightMQ.addEventListener('change',()=>{if(PREF.theme==='auto')applyTheme()});
 applyTheme();
+function applyMeter(){document.documentElement.dataset.meter=PREF.meter==='bars'?'bars':'needle'}
+applyMeter();
 let noteT;
 function note(m,bad){const n=$('#note');n.textContent=m;n.classList.toggle('bad',!!bad);n.classList.add('on');clearTimeout(noteT);noteT=setTimeout(()=>n.classList.remove('on'),2400)}
 const show=v=>{document.querySelectorAll('.v').forEach(e=>e.classList.toggle('on',e.id===v))};

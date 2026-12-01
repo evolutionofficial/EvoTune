@@ -2,7 +2,8 @@
 function settingsOpen(){settingsRender();show('settings')}
 function settingsRender(){const b=$('#setbody');b.textContent='';
   b.append(E('div','sgrp',L('Appearance','Tampilan')),sCard(
-    sRow(L('Theme','Tema'),{right:sSeg([['dark',L('Dark','Gelap')],['light',L('Light','Terang')],['auto','Auto']],PREF.theme,v=>{PREF.theme=v;prefSave();applyTheme()})})));
+    sRow(L('Theme','Tema'),{right:sSeg([['dark',L('Dark','Gelap')],['light',L('Light','Terang')],['auto','Auto']],PREF.theme,v=>{PREF.theme=v;prefSave();applyTheme()})}),
+    sRow(L('Tuner display','Tampilan tuner'),{sub:L('Needle = analog dial · Bars = neon signal bars (tap the meter to switch)','Needle = jarum analog · Bars = bar neon (ketuk meter untuk ganti)'),right:sSeg([['needle','Needle'],['bars','Bars']],PREF.meter,v=>{PREF.meter=v;prefSave();applyMeter()})})));
   const u=user||getHint();
   b.append(E('div','sgrp',L('Account','Akun')),sCard(u?sRow(u.name,{sub:u.email,go:acctOpen}):
     sRow(isGuest()?L('Guest','Tamu'):L('Not signed in','Belum masuk'),{sub:L('Sign in with Google','Masuk dengan Google'),go:()=>showWelcome(1)})));

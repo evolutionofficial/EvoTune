@@ -2,7 +2,13 @@
 (()=>{
   const $=s=>document.querySelector(s);
   const needleCol=c=>{const S=[[-50,[47,107,255]],[-33,[98,160,255]],[-16,[232,180,138]],[0,[255,154,46]],[14,[255,200,61]],[30,[255,106,46]],[50,[255,45,61]]];c=Math.max(-50,Math.min(50,c));for(let i=0;i<S.length-1;i++){const[a,ca]=S[i],[b,cb]=S[i+1];if(c>=a&&c<=b){const t=(c-a)/(b-a);return 'rgb('+ca.map((x,k)=>Math.round(x+(cb[k]-x)*t)).join(',')+')'}}return '#ff9a2e'};
-  const setNeedle=c=>{const n=$('#tnNeedle');n.style.setProperty('--c',c);n.style.setProperty('--col',needleCol(c));$('#tnMeter').style.setProperty('--col',needleCol(c))};
+  const BARS=21,bars=[];
+  /* neon bars: tall in the middle, dipping, then rising again toward both ends (but never above the middle) */
+  (()=>{const box=$('#tnMeter .bars');for(let i=0;i<BARS;i++){const t=(i-(BARS-1)/2)/((BARS-1)/2),a=Math.abs(t),mid=Math.exp(-Math.pow(a/0.26,2)),edge=a>0.5?0.72*Math.pow((a-0.5)/0.5,1.6):0,h=0.28+0.72*Math.max(mid,edge),e=document.createElement('i');e.style.setProperty('--h',h.toFixed(3));e.style.setProperty('--col',needleCol(t*50));box.append(e);bars.push(e)}})();
+  const litBars=(c,op)=>{const k=Math.round((Math.max(-50,Math.min(50,c))+50)/100*(BARS-1));bars.forEach((e,i)=>{const d=Math.abs(i-k);e.className=op==null?'':d===0?'on':d===1?'l1':d===2?'l2':''});$('#tnMeter .bars').style.opacity=op==null?1:op};
+  const setNeedle=(c,op)=>{const n=$('#tnNeedle');n.style.setProperty('--c',c);n.style.setProperty('--col',needleCol(c));n.style.opacity=op;$('#tnMeter').style.setProperty('--col',needleCol(c));litBars(c,op)};
+  const idleMeter=()=>{$('#tnNeedle').style.opacity='.35';litBars(0,null)};
+  $('#tnMeter').addEventListener('click',()=>{PREF.meter=PREF.meter==='bars'?'needle':'bars';prefSave();applyMeter();if(typeof settingsRender==='function'&&$('#settings').classList.contains('on'))settingsRender()});
   /* vocal looks at the newest 2048 samples only (about 43 ms): quicker for fast singing; clarity is more forgiving */
   const MODE={chromatic:{minHz:40,maxHz:1500,clarity:0.6,refine:true},vocal:{minHz:65,maxHz:1100,clarity:0.5,win:2048},
     chord:{},
@@ -40,11 +46,11 @@
   const view=(n,cents,f)=>{
     const t=$('#tune');
     t.classList.remove('held');shown=!!n;
-    if(!n){$('#tnName').textContent='–';$('#tnOct').textContent='';$('#tnHz').textContent='';$('#tnCents').textContent='';$('#tnNeedle').style.opacity='.35';t.classList.remove('ok');return}
+    if(!n){$('#tnName').textContent='–';$('#tnOct').textContent='';$('#tnHz').textContent='';$('#tnCents').textContent='';idleMeter();t.classList.remove('ok');return}
     $('#tnName').textContent=n.name;$('#tnOct').textContent=n.octave;
     $('#tnHz').textContent=f.toFixed(1)+' Hz';
     const c=Math.max(-50,Math.min(50,cents));
-    setNeedle(c);$('#tnNeedle').style.opacity='1';
+    setNeedle(c,1);
     $('#tnCents').textContent=(c>0?'+':'')+Math.round(c)+' cents';
     t.classList.toggle('ok',Math.abs(cents)<=3);
   };
@@ -143,12 +149,12 @@
   };
   const stringView=(x,held)=>{
     const t=$('#tune');t.classList.toggle('held',!!held);
-    if(!x){$('#tnName').textContent='–';$('#tnOct').textContent='';$('#tnHz').textContent='';$('#tnCents').textContent='';$('#tnNeedle').style.opacity='.35';t.classList.remove('ok');TuneStr.draw(-1);return}
+    if(!x){$('#tnName').textContent='–';$('#tnOct').textContent='';$('#tnHz').textContent='';$('#tnCents').textContent='';idleMeter();t.classList.remove('ok');TuneStr.draw(-1);return}
     const m=x.m,q=Math.round(x.cents/2)*2,c=Math.max(-50,Math.min(50,q)),rc=q;      /* rounded to steps of 2 cents: the needle rests instead of twitching */
     okState=okState?Math.abs(x.cents)<=4:Math.abs(x.cents)<=2;const inTune=okState;      /* in tune from 2 cents, stays until 4: no flicker at the edge */
     $('#tnName').textContent=ET.noteName(((m%12)+12)%12,SP);$('#tnOct').textContent=Math.floor(m/12)-1;
     $('#tnHz').textContent=x.f.toFixed(1)+' Hz';
-    setNeedle(c);$('#tnNeedle').style.opacity=held?'.3':'1';
+    setNeedle(c,held?.3:1);
     $('#tnCents').textContent=(rc>0?'+':'')+rc+' cents';
     t.classList.toggle('ok',inTune&&!held);
     TuneStr.draw(x.idx,inTune&&!held);
@@ -156,11 +162,11 @@
   };
   const vocalView=(n,st)=>{
     const t=$('#tune');t.classList.remove('held');shown=!!n;
-    if(!n){$('#tnName').textContent='–';$('#tnOct').textContent='';$('#tnConf').textContent='';$('#tnNeedle').style.opacity='.35';t.classList.remove('ok');return}
+    if(!n){$('#tnName').textContent='–';$('#tnOct').textContent='';$('#tnConf').textContent='';idleMeter();t.classList.remove('ok');return}
     $('#tnName').textContent=n.name;$('#tnOct').textContent=n.octave;
     $('#tnConf').textContent=st.confidence+'%';
     const c=Math.max(-50,Math.min(50,st.cents));
-    setNeedle(c);$('#tnNeedle').style.opacity='1';
+    setNeedle(c,1);
   };
   /* Auto: listen to what is being played and switch the mode by itself (voice -> Vocal, string -> Guitar or Bass).
      Only plucked-looking sounds count as strings; a held tone with no decay (organ, synth, whistling) is treated like a voice. */
