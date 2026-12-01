@@ -30,5 +30,6 @@ export function nearestString(midi, strings) {
   return { idx, cents: (midi - strings[idx]) * 100 };
 }
 
-// Lowest string decides how long the analysis window must be: below ~38 Hz two periods need more than 4096 samples at 48 kHz.
-export function windowFor(strings) { return strings.some((m) => m < 24) ? 8192 : 4096; }
+// Lowest string decides how long the analysis window must be. Below ~49 Hz (G1) a 4096 window holds under 4 periods, too few
+// to separate the fundamental from the 2nd partial when measuring it precisely, so bass tunings use 8192.
+export function windowFor(strings) { return strings.some((m) => m < 31) ? 8192 : 4096; }

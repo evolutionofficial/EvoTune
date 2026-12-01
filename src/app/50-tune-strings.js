@@ -6,6 +6,7 @@ const TuneStr=(()=>{
   let st={guitar:{id:'std',off:null},bass:{id:'b4',off:null}};          /* off = per-string semitone edits (array) or null */
   try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j)for(const m of['guitar','bass'])if(j[m]&&ET.PRESETS[m].some(p=>p.id===j[m].id||j[m].id==='custom'))st[m]=j[m]}catch(e){}
   const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+  let lastKey='';
   let mode='guitar',SPf=()=>({mode:'sharp'}),onChange=()=>{};
   const preset=m=>ET.PRESETS[m].find(p=>p.id===st[m].id)||ET.PRESETS[m][0];
   const base=m=>st[m].id==='custom'?(st[m].base?ET.PRESETS[m].find(p=>p.id===st[m].base):ET.PRESETS[m][0]):preset(m);
@@ -20,6 +21,8 @@ const TuneStr=(()=>{
     /* chips row; active = index of the string being tuned (-1 none), ok = in tune */
     draw(active,ok){
       const s=strings(mode),el=$('#tnStr');
+      const key=mode+'|'+active+'|'+(ok?1:0)+'|'+s.join(',')+'|'+SPf().mode+JSON.stringify(SPf().custom||0)+'|'+label(mode);
+      if(key===lastKey)return;lastKey=key;                       /* called every frame: only touch the DOM when something changed */
       el.innerHTML=s.map((m,i)=>'<button type="button" tabindex="-1" class="'+(i===active?(ok?'ok':'on'):'')+'">'+ET.noteName(((m%12)+12)%12,SPf())+'<small>'+(s.length-i)+'</small></button>').join('');
       $('#tnPre').textContent=label(mode);
     },

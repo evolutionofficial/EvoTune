@@ -40,13 +40,9 @@ function detectPitch(buf, sr, opts = {}) {
   const minLag = Math.max(2, Math.floor(sr / maxHz));
   const maxLag = Math.min(n - 2, Math.ceil(sr / minHz));
   if (maxLag <= minLag + 2) return null;
-  // Normalised square difference function (NSDF)
-  const nsdf = new Float32Array(maxLag + 2);
-  for (let tau = 0; tau <= maxLag + 1 && tau < n; tau++) {
-    let acf = 0, m = 0;
-    for (let i = 0; i < n - tau; i++) { acf += buf[i] * buf[i + tau]; m += buf[i] * buf[i] + buf[i + tau] * buf[i + tau]; }
-    nsdf[tau] = m > 0 ? (2 * acf) / m : 0;
-  }
+  // Normalised square difference function (NSDF). The autocorrelation comes from an FFT (O(n log n)); the direct sum is
+  // O(n * lag) and took 10-30 ms per frame, which froze the phone's touch handling.
+  const nsdf = nsdfFFT(buf, maxLag + 1);
   // Collect the peak of each positive lobe after the first zero crossing
   const peaks = [];
   let tau = 1;
@@ -64,13 +60,82 @@ function detectPitch(buf, sr, opts = {}) {
   const d = a - 2 * b + c;
   const shift = d !== 0 ? (0.5 * (a - c)) / d : 0;          // parabolic interpolation, sub-sample accuracy
   const lag = pick + shift;
-  return { freq: sr / lag, clarity: Math.min(1, b - 0.25 * d * shift * shift) };
+  const out = { freq: sr / lag, clarity: Math.min(1, b - 0.25 * d * shift * shift) };
+  if (opts.refine) out.freq = refineFundamental(buf, sr, out.freq);
+  return out;
+}
+
+// Real strings are slightly inharmonic (stiffness makes the upper partials sharp), and any period-based method such as the
+// one above reads them a few cents sharp (E2 about +10 cents). A tuner should report the pitch of the fundamental partial itself,
+// so this measures the spectrum around the rough estimate: it takes the lowest strong partial among the first four, finds its
+// peak with a Hann-windowed Goertzel scan, and divides by the partial number (the leftover stiffness error is under ~2 cents).
+const hannCache = new Map();
+function hann(n) { let w = hannCache.get(n); if (!w) { w = new Float32Array(n); for (let i = 0; i < n; i++) w[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1)); hannCache.set(n, w); } return w; }
+function power(x, sr, f) {
+  const c = 2 * Math.cos(2 * Math.PI * f / sr); let s1 = 0, s2 = 0;
+  for (let i = 0; i < x.length; i++) { const s = x[i] + c * s1 - s2; s2 = s1; s1 = s; }
+  return s1 * s1 + s2 * s2 - c * s1 * s2;
+}
+function refineFundamental(buf, sr, f) {
+  const n = buf.length, w = hann(n), x = new Float32Array(n);
+  for (let i = 0; i < n; i++) x[i] = buf[i] * w[i];
+  const P = [1, 2, 3, 4].map((h) => (h * f < sr / 2.2 ? power(x, sr, h * f) : 0)), mx = Math.max(...P);
+  if (!(mx > 0)) return f;
+  const h = P.findIndex((p) => p >= 0.1 * mx) + 1, fc = h * f;
+  const at = (cents) => fc * Math.pow(2, cents / 1200);
+  const scan = (center, span, step) => {                        // returns the interpolated peak position in cents
+    const pts = []; for (let c = -span; c <= span + 1e-9; c += step) pts.push([center + c, power(x, sr, at(center + c))]);
+    let k = 0; for (let i = 1; i < pts.length; i++) if (pts[i][1] > pts[k][1]) k = i;
+    if (k === 0 || k === pts.length - 1) return pts[k][0];
+    const a = Math.log(pts[k - 1][1] + 1e-30), b = Math.log(pts[k][1] + 1e-30), cc = Math.log(pts[k + 1][1] + 1e-30), d = a - 2 * b + cc;
+    return pts[k][0] + (d !== 0 ? 0.5 * (a - cc) / d : 0) * step;
+  };
+  const coarse = scan(0, 40, 4), fine = scan(coarse, 6, 1);
+  if (Math.abs(fine) > 45) return f;                           // the spectrum disagrees wildly: keep the first estimate
+  return at(fine) / h;
+}
+
+// NSDF[tau] = 2 * r(tau) / m(tau), r = autocorrelation, m(tau) = sum of x[i]^2 + x[i+tau]^2 over the overlap
+function nsdfFFT(x, lags) {
+  const n = x.length; let N = 1; while (N < 2 * n) N <<= 1;
+  const re = new Float64Array(N), im = new Float64Array(N);
+  for (let i = 0; i < n; i++) re[i] = x[i];
+  fft(re, im, false);
+  for (let i = 0; i < N; i++) { re[i] = re[i] * re[i] + im[i] * im[i]; im[i] = 0; }
+  fft(re, im, true);
+  const C = new Float64Array(n + 1);                          // C[k] = sum of x[i]^2 for i < k
+  for (let i = 0; i < n; i++) C[i + 1] = C[i] + x[i] * x[i];
+  const out = new Float32Array(lags + 1), T = C[n];
+  for (let tau = 0; tau <= lags && tau < n; tau++) { const m = C[n - tau] + (T - C[tau]); out[tau] = m > 0 ? (2 * re[tau] / N) / m : 0; }
+  return out;
+}
+const fftTables = new Map();
+function fft(re, im, inverse) {
+  const N = re.length; let t = fftTables.get(N);
+  if (!t) {
+    const rev = new Uint32Array(N), bits = Math.log2(N), cos = new Float64Array(N / 2), sin = new Float64Array(N / 2);
+    for (let i = 0; i < N; i++) { let r = 0; for (let b = 0; b < bits; b++) if (i & (1 << b)) r |= 1 << (bits - 1 - b); rev[i] = r; }
+    for (let i = 0; i < N / 2; i++) { cos[i] = Math.cos(2 * Math.PI * i / N); sin[i] = Math.sin(2 * Math.PI * i / N); }
+    t = { rev, cos, sin }; fftTables.set(N, t);
+  }
+  const { rev, cos, sin } = t, sg = inverse ? 1 : -1;
+  for (let i = 0; i < N; i++) { const j = rev[i]; if (j > i) { let a = re[i]; re[i] = re[j]; re[j] = a; a = im[i]; im[i] = im[j]; im[j] = a; } }
+  for (let size = 2; size <= N; size <<= 1) {
+    const half = size >> 1, step = N / size;
+    for (let start = 0; start < N; start += size) {
+      for (let k = 0, w = 0; k < half; k++, w += step) {
+        const wr = cos[w], wi = sg * sin[w], a = start + k, b = a + half;
+        const xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
+        re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+      }
+    }
+  }
 }
 
 // Root-mean-square level, for the volume gate.
 function rms(buf) { let s = 0; for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i]; return Math.sqrt(s / buf.length); }
 
-return {detectPitch,rms};
+return {detectPitch,refineFundamental,rms};
 })(),
 (()=>{
 // Vocal tracker: turns a stream of noisy pitch readings into one calm note, fast enough for singing
@@ -183,8 +248,9 @@ function nearestString(midi, strings) {
   return { idx, cents: (midi - strings[idx]) * 100 };
 }
 
-// Lowest string decides how long the analysis window must be: below ~38 Hz two periods need more than 4096 samples at 48 kHz.
-function windowFor(strings) { return strings.some((m) => m < 24) ? 8192 : 4096; }
+// Lowest string decides how long the analysis window must be. Below ~49 Hz (G1) a 4096 window holds under 4 periods, too few
+// to separate the fundamental from the 2nd partial when measuring it precisely, so bass tunings use 8192.
+function windowFor(strings) { return strings.some((m) => m < 31) ? 8192 : 4096; }
 
 return {PRESETS,applyOffsets,nearestString,windowFor};
 })(),
@@ -2739,6 +2805,7 @@ const TuneStr=(()=>{
   let st={guitar:{id:'std',off:null},bass:{id:'b4',off:null}};          /* off = per-string semitone edits (array) or null */
   try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j)for(const m of['guitar','bass'])if(j[m]&&ET.PRESETS[m].some(p=>p.id===j[m].id||j[m].id==='custom'))st[m]=j[m]}catch(e){}
   const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+  let lastKey='';
   let mode='guitar',SPf=()=>({mode:'sharp'}),onChange=()=>{};
   const preset=m=>ET.PRESETS[m].find(p=>p.id===st[m].id)||ET.PRESETS[m][0];
   const base=m=>st[m].id==='custom'?(st[m].base?ET.PRESETS[m].find(p=>p.id===st[m].base):ET.PRESETS[m][0]):preset(m);
@@ -2753,6 +2820,8 @@ const TuneStr=(()=>{
     /* chips row; active = index of the string being tuned (-1 none), ok = in tune */
     draw(active,ok){
       const s=strings(mode),el=$('#tnStr');
+      const key=mode+'|'+active+'|'+(ok?1:0)+'|'+s.join(',')+'|'+SPf().mode+JSON.stringify(SPf().custom||0)+'|'+label(mode);
+      if(key===lastKey)return;lastKey=key;                       /* called every frame: only touch the DOM when something changed */
       el.innerHTML=s.map((m,i)=>'<button type="button" tabindex="-1" class="'+(i===active?(ok?'ok':'on'):'')+'">'+ET.noteName(((m%12)+12)%12,SPf())+'<small>'+(s.length-i)+'</small></button>').join('');
       $('#tnPre').textContent=label(mode);
     },
@@ -2784,8 +2853,8 @@ const TuneStr=(()=>{
 (()=>{
   const $=s=>document.querySelector(s);
   /* vocal looks at the newest 2048 samples only (about 43 ms): quicker for fast singing; clarity is more forgiving */
-  const MODE={chromatic:{minHz:40,maxHz:1500,clarity:0.6},vocal:{minHz:65,maxHz:1100,clarity:0.5,win:2048},
-    guitar:{minHz:45,maxHz:700,clarity:0.7},bass:{minHz:28,maxHz:400,clarity:0.65}};   /* guitar/bass: window comes from the lowest string */
+  const MODE={chromatic:{minHz:40,maxHz:1500,clarity:0.6,refine:true},vocal:{minHz:65,maxHz:1100,clarity:0.5,win:2048},
+    guitar:{minHz:45,maxHz:700,clarity:0.7,refine:true},bass:{minHz:28,maxHz:400,clarity:0.65,refine:true}};   /* guitar/bass: window comes from the lowest string */
   const VT=ET.createVocalTracker({autoLock:false});   /* follows the voice all the time */
   let lastShown=null,lastShownAt=0;
   let mode='chromatic',raf=0,lastGood=0,hist=[],shown=false;
@@ -2811,7 +2880,7 @@ const TuneStr=(()=>{
   $('#tnSpC').onclick=e=>{const b=e.target.closest('button');if(!b)return;const pc=+b.dataset.pc;SP.custom[pc]=SP.custom[pc]==='b'?'#':'b';SP.mode='custom';spSave();spDraw()};
   TuneStr.spelling(()=>SP);TuneStr.onChange(()=>{sShown=null;sHist=[]});
   spDraw();
-  const msg=t=>{$('#tnMsg').textContent=t};
+  const msg=t=>{const e=$('#tnMsg');if(e.textContent!==t)e.textContent=t};
   const view=(n,cents,f)=>{
     const t=$('#tune');
     t.classList.remove('held');shown=!!n;

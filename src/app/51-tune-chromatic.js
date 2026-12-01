@@ -2,8 +2,8 @@
 (()=>{
   const $=s=>document.querySelector(s);
   /* vocal looks at the newest 2048 samples only (about 43 ms): quicker for fast singing; clarity is more forgiving */
-  const MODE={chromatic:{minHz:40,maxHz:1500,clarity:0.6},vocal:{minHz:65,maxHz:1100,clarity:0.5,win:2048},
-    guitar:{minHz:45,maxHz:700,clarity:0.7},bass:{minHz:28,maxHz:400,clarity:0.65}};   /* guitar/bass: window comes from the lowest string */
+  const MODE={chromatic:{minHz:40,maxHz:1500,clarity:0.6,refine:true},vocal:{minHz:65,maxHz:1100,clarity:0.5,win:2048},
+    guitar:{minHz:45,maxHz:700,clarity:0.7,refine:true},bass:{minHz:28,maxHz:400,clarity:0.65,refine:true}};   /* guitar/bass: window comes from the lowest string */
   const VT=ET.createVocalTracker({autoLock:false});   /* follows the voice all the time */
   let lastShown=null,lastShownAt=0;
   let mode='chromatic',raf=0,lastGood=0,hist=[],shown=false;
@@ -29,7 +29,7 @@
   $('#tnSpC').onclick=e=>{const b=e.target.closest('button');if(!b)return;const pc=+b.dataset.pc;SP.custom[pc]=SP.custom[pc]==='b'?'#':'b';SP.mode='custom';spSave();spDraw()};
   TuneStr.spelling(()=>SP);TuneStr.onChange(()=>{sShown=null;sHist=[]});
   spDraw();
-  const msg=t=>{$('#tnMsg').textContent=t};
+  const msg=t=>{const e=$('#tnMsg');if(e.textContent!==t)e.textContent=t};
   const view=(n,cents,f)=>{
     const t=$('#tune');
     t.classList.remove('held');shown=!!n;

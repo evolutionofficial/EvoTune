@@ -43,16 +43,17 @@ import { PRESETS, applyOffsets, nearestString, windowFor } from '../../src/core/
 import { midiToFreq } from '../../src/core/notes.js';
 
 // Plucked-string-like: weak fundamental on low strings (2nd/3rd harmonic stronger), slow decay
-const pluck = (f, n) => { const b = new Float32Array(n); for (let i = 0; i < n; i++) { const d = Math.exp(-i / SR * 2); let s = 0; for (let h = 1; h <= 6; h++) s += (h === 1 ? 0.4 : 1 / h) * Math.sin(2 * Math.PI * f * h * i / SR); b[i] = 0.3 * d * s; } return b; };
+// B = stiffness: partial h sits at f*h*sqrt(1+B*h*h), i.e. a little sharp, like a real string (B ~ 0.0003 for a guitar)
+const pluck = (f, n, B = 0.0003) => { const b = new Float32Array(n); for (let i = 0; i < n; i++) { const d = Math.exp(-i / SR * 2); let s = 0; for (let h = 1; h <= 6; h++) s += (h === 1 ? 0.4 : 1 / h) * Math.sin(2 * Math.PI * f * h * Math.sqrt(1 + B * h * h) * i / SR); b[i] = 0.3 * d * s; } return b; };
 
 describe('string tunings', () => {
   for (const mode of ['guitar', 'bass']) {
     for (const p of PRESETS[mode]) {
-      it(`${mode} ${p.name}: every string detected within 3 cents and mapped to itself`, () => {
+      it(`${mode} ${p.name}: every string (stiff, like a real one) within 3 cents and mapped to itself`, () => {
         const win = windowFor(p.strings);
         for (const m of p.strings) {
           const f = midiToFreq(m);
-          const r = detectPitch(pluck(f, win), SR, { minHz: mode === 'bass' ? 28 : 45, maxHz: mode === 'bass' ? 400 : 700 });
+          const r = detectPitch(pluck(f, win), SR, { minHz: mode === 'bass' ? 28 : 45, maxHz: mode === 'bass' ? 400 : 700, refine: true });
           expect(r, `string ${m}`).not.toBeNull();
           expect(Math.abs(1200 * Math.log2(r.freq / f)), `string ${m}`).toBeLessThan(3);
           const ns = nearestString(69 + 12 * Math.log2(r.freq / 440), p.strings);
@@ -65,5 +66,16 @@ describe('string tunings', () => {
     const s = applyOffsets(PRESETS.guitar[0].strings, [-2, 0, 0, 0, 0, 0]);
     expect(s[0]).toBe(38);
     const r = nearestString(45.3, s); expect(r.idx).toBe(1); expect(Math.round(r.cents)).toBe(30);
+  });
+});
+
+describe('inharmonic strings', () => {
+  it('without refining, a stiff E2 reads about 10 cents sharp (the problem)', () => {
+    const r = detectPitch(pluck(82.407, 4096), SR, { minHz: 45, maxHz: 700 });
+    expect(1200 * Math.log2(r.freq / 82.407)).toBeGreaterThan(3);
+  });
+  it('with refining, E2 is within 2 cents', () => {
+    const r = detectPitch(pluck(82.407, 4096), SR, { minHz: 45, maxHz: 700, refine: true });
+    expect(Math.abs(1200 * Math.log2(r.freq / 82.407))).toBeLessThan(2);
   });
 });
