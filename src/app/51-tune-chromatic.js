@@ -256,6 +256,6 @@
     msg(TuneMic.running?'Listening…':'Tap the screen to start listening.');
     return true};
   $('#tune').addEventListener('pointerdown',async()=>{if(!TuneMic.on)await begin();else if(!TuneMic.running){await TuneMic.resume();msg('Listening…')}},{passive:true});
-  $('#tnLib').onclick=()=>{window.__tuneFirst=0;show('list')};
+  $('#tnLib').onclick=()=>settingsOpen();
   begin();
 })();

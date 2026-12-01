@@ -1,7 +1,7 @@
 {
-  "name": "EvoBeat",
-  "short_name": "EvoBeat",
-  "description": "Drum charts for the stage: bar boxes, notation and a metronome",
+  "name": "EvoTune",
+  "short_name": "EvoTune",
+  "description": "A tuner for musicians: note, chord and key detection from the microphone",
   "id": "./",
   "start_url": "./",
   "scope": "./",
@@ -10,33 +10,8 @@
   "background_color": "#15110e",
   "theme_color": "#15110e",
   "icons": [
-    {
-      "src": "icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
-    }
-  ],
-  "share_target": {
-    "action": "./",
-    "method": "GET",
-    "enctype": "application/x-www-form-urlencoded",
-    "params": {
-      "title": "title",
-      "text": "text",
-      "url": "url"
-    }
-  }
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
 }

@@ -1,6 +1,6 @@
 // Build the app shell: concatenate the modular sources (in file-name order, exactly like the
-// original single-file EvoLyric).
-//   src/index.html + src/styles/*.css → www/index.html (CSS inlined in one <style>, as EvoLyric:
+// original single file).
+//   src/index.html + src/styles/*.css → www/index.html (CSS inlined in one <style>, as before:
 //                                       the colour-tone feature reads that stylesheet)
 //   src/app/*.js     → www/app.js      (one script, so functions and globals behave as before)
 import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -37,7 +37,7 @@ console.log('built www/index.html, www/app.js');
 const ver = (readFileSync('www/app.js', 'utf8').match(/const APP_VER='(\d+)'/) || [])[1];
 if (!ver) throw new Error('APP_VER not found in www/app.js');
 const h = createHash('sha256');
-for (const f of ['index.html', 'app.js', 'manifest.webmanifest', 'tutorial.js']) h.update(f).update(readFileSync('www/' + f));
+for (const f of ['index.html', 'app.js', 'manifest.webmanifest']) h.update(f).update(readFileSync('www/' + f));
 const stamp = `evotune-app-${ver}-${h.digest('hex').slice(0, 8)}`;
 const sw = readFileSync('www/sw.js', 'utf8');
 if (!/const V='evotune-app-[^']*'/.test(sw)) throw new Error("www/sw.js lost its const V='evotune-app-…' line");

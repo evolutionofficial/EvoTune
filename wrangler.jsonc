@@ -3,10 +3,6 @@
   "main": "worker/index.js",
   "compatibility_date": "2025-10-01",
   "workers_dev": true,
-  // Worker: aset statis www/ + /api/tempo (cari tempo, sama dengan EvoLyric; perlu secret FREQBLOG_KEY)
-  "assets": { "directory": "./www", "binding": "ASSETS", "run_worker_first": ["/api/*", "/index.html", "/privacy.html", "/terms.html"] },
-  "vars": {
-    "SUPABASE_URL": "https://lbebaykxuucpiowrzezf.supabase.co",
-    "SUPABASE_ANON_KEY": "sb_publishable_YRoSRIHbRhXyLvDFBSZ0yg_DD58W4Xo"
-  }
+  // Static assets from www/ (built from src/ by tools/build.mjs). The worker only fixes the /index.html, /privacy.html, /terms.html redirects.
+  "assets": { "directory": "./www", "binding": "ASSETS", "run_worker_first": ["/index.html", "/privacy.html", "/terms.html"] }
 }
