@@ -497,7 +497,48 @@ function createChordAnalyzer(opts = {}) {
 
 return {QUALITIES,spectrumChroma,createChordAnalyzer};
 })();
-const ET=Object.assign({},__m_fft,__m_notes,__m_pitch,__m_vocal,__m_tunings,__m_source,__m_smooth,__m_chord);
+const __m_scale=(()=>{
+// Guess "Do" (the major-scale tonic) from the notes someone sang.
+// A histogram of pitch classes (how long each was sung) is compared with the typical profile of a major and of a minor key
+// (Krumhansl-Kessler). A minor melody gives its relative major as Do (A minor -> Do = C). The result is an estimate: a melody that
+// only uses a few notes, or one that wanders between keys, stays uncertain, and the confidence says so.
+const KK_MAJ = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+const KK_MIN = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+
+function pearson(a, b) {
+  let ma = 0, mb = 0; for (let i = 0; i < 12; i++) { ma += a[i]; mb += b[i]; } ma /= 12; mb /= 12;
+  let s = 0, sa = 0, sb = 0; for (let i = 0; i < 12; i++) { const x = a[i] - ma, y = b[i] - mb; s += x * y; sa += x * x; sb += y * y; }
+  return sa > 0 && sb > 0 ? s / Math.sqrt(sa * sb) : 0;
+}
+
+// Add one sung note (a fractional MIDI number) to the histogram, shared between the two nearest semitones.
+function addNote(hist, midi, weight) {
+  const lo = Math.floor(midi), f = midi - lo;
+  hist[((lo % 12) + 12) % 12] += weight * (1 - f);
+  hist[(((lo + 1) % 12) + 12) % 12] += weight * f;
+}
+
+// hist: 12 pitch-class weights. Returns up to 3 Do candidates, best first: { doPc, mode ('major'|'minor' of the best match), tonic, score, confidence }.
+function estimateDo(hist) {
+  let total = 0; for (const x of hist) total += x;
+  if (total <= 0) return [];
+  const byDo = new Map();
+  for (let t = 0; t < 12; t++) {
+    const maj = KK_MAJ.map((_, i) => KK_MAJ[(i - t + 12) % 12]), min = KK_MIN.map((_, i) => KK_MIN[(i - t + 12) % 12]);
+    for (const [mode, prof, doPc] of [['major', maj, t], ['minor', min, (t + 3) % 12]]) {
+      const score = pearson(hist, prof), cur = byDo.get(doPc);
+      if (!cur || score > cur.score) byDo.set(doPc, { doPc, mode, tonic: t, score });
+    }
+  }
+  const all = [...byDo.values()].sort((a, b) => b.score - a.score);
+  const best = all[0].score;
+  let z = 0; for (const c of all) z += Math.exp((c.score - best) * 14);   // softmax over the 12 possible Do's
+  return all.slice(0, 3).map((c) => ({ ...c, confidence: Math.exp((c.score - best) * 14) / z }));
+}
+
+return {addNote,estimateDo};
+})();
+const ET=Object.assign({},__m_fft,__m_notes,__m_pitch,__m_vocal,__m_tunings,__m_source,__m_smooth,__m_chord,__m_scale);
 /* ===== src/app/01-core.js ===== */
 const K='evolyric-v1',$=s=>document.querySelector(s);
 const SPEED_BONUS=3,BOOST1=15+SPEED_BONUS,BOOST2=20+SPEED_BONUS; /* every speed value runs +3 faster */
@@ -3106,6 +3147,27 @@ const TuneStr=(()=>{
     }
   };
   /* Vocal mode: one calm note, big confidence %, thin cents bar, Lock / Release. */
+  /* Guess Do from what is sung: every tracked note adds its length to a pitch-class histogram (it slowly forgets, ~30 s), and the
+     histogram is matched against major/minor key profiles. Only an estimate: it needs a few seconds of singing and says how sure it is. */
+  const dHist=new Float64Array(12);let dLast=0,dShow=0,dBest=null;
+  const feedDo=(now,midi,conf)=>{
+    const dt=Math.min(120,now-dLast);dLast=now;if(dt<=0)return;
+    const k=Math.exp(-dt/45000);for(let i=0;i<12;i++)dHist[i]*=k;
+    ET.addNote(dHist,midi,dt/1000*Math.max(.3,Math.min(1,(conf||60)/100)));
+  };
+  const drawDo=()=>{
+    let w=0;for(const x of dHist)w+=x;
+    const box=$('#tnDo');
+    if(w<3){$('#tnDoN').textContent='–';$('#tnDoP').textContent='';$('#tnDoS').textContent=w<0.3?'Sing a few notes and I will guess the key.':'Listening to your notes…';$('#tnDoUse').hidden=true;box.classList.add('weak');dBest=null;return}
+    const est=ET.estimateDo(dHist),b=est[0],nm=window.__chartName?window.__chartName:(p=>ET.noteName(p,SP));
+    dBest=b;box.classList.toggle('weak',b.confidence<.45);
+    $('#tnDoN').textContent=nm(b.doPc);$('#tnDoP').textContent=Math.round(b.confidence*100)+'%';
+    const rel=nm((b.doPc+9)%12);
+    $('#tnDoS').textContent=nm(b.doPc)+' major / '+rel+' minor'+(est[1]&&est[1].confidence>.15?' · or '+nm(est[1].doPc)+' ('+Math.round(est[1].confidence*100)+'%)':'')+(b.confidence<.45?' · not sure yet':'');
+    $('#tnDoUse').hidden=false;
+  };
+  $('#tnDoUse').onclick=()=>{if(dBest&&window.__chartSetKey)window.__chartSetKey(dBest.doPc)};
+  $('#tnDoClr').onclick=()=>{dHist.fill(0);drawDo()};
   const vocalFrame=(now,r,loud)=>{
     const a4=+$('#tnRef').value||440;
     const st=VT.update(now,r?ET.freqToMidi(r.freq,a4):null,r?r.clarity:0);
@@ -3114,6 +3176,8 @@ const TuneStr=(()=>{
       /* sound present: always follow the voice, whatever it does */
       const n=ET.nearestNote(ET.midiToFreq(st.midi,a4),a4,SP);
       lastShown={n,st};lastShownAt=now;
+      if(st.status!=='unsure')feedDo(now,st.midi,st.confidence);
+      if(now>=dShow){dShow=now+400;drawDo()}
       vocalView(n,st);
       t.classList.toggle('ok',st.status==='tracking'&&Math.abs(st.cents)<=5);
       msg(st.status==='unsure'?'Not sure yet…':'');
@@ -3445,6 +3509,6 @@ const TuneStr=(()=>{
     $$('#tnQR').onclick=()=>{if(sheetFor){delete over[sheetFor];save();draw()}closeQ()};
     draw();
   }
-  window.__chartRedraw=draw;window.__chartStop=stop;window.__chartAudio=()=>({ctx,out});window.__chartVoicing=(k,d,q)=>{const o=key;key=k;const r=voicing(tonicMidi()+d,q);key=o;return r};
+  window.__chartSetKey=pc=>{key=((pc%12)+12)%12;save();stop();draw()};window.__chartName=pc=>tonicName(pc);window.__chartRedraw=draw;window.__chartStop=stop;window.__chartAudio=()=>({ctx,out});window.__chartVoicing=(k,d,q)=>{const o=key;key=k;const r=voicing(tonicMidi()+d,q);key=o;return r};
   init();
 })();

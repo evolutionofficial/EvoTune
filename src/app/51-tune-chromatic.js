@@ -76,6 +76,27 @@
     }
   };
   /* Vocal mode: one calm note, big confidence %, thin cents bar, Lock / Release. */
+  /* Guess Do from what is sung: every tracked note adds its length to a pitch-class histogram (it slowly forgets, ~30 s), and the
+     histogram is matched against major/minor key profiles. Only an estimate: it needs a few seconds of singing and says how sure it is. */
+  const dHist=new Float64Array(12);let dLast=0,dShow=0,dBest=null;
+  const feedDo=(now,midi,conf)=>{
+    const dt=Math.min(120,now-dLast);dLast=now;if(dt<=0)return;
+    const k=Math.exp(-dt/45000);for(let i=0;i<12;i++)dHist[i]*=k;
+    ET.addNote(dHist,midi,dt/1000*Math.max(.3,Math.min(1,(conf||60)/100)));
+  };
+  const drawDo=()=>{
+    let w=0;for(const x of dHist)w+=x;
+    const box=$('#tnDo');
+    if(w<3){$('#tnDoN').textContent='–';$('#tnDoP').textContent='';$('#tnDoS').textContent=w<0.3?'Sing a few notes and I will guess the key.':'Listening to your notes…';$('#tnDoUse').hidden=true;box.classList.add('weak');dBest=null;return}
+    const est=ET.estimateDo(dHist),b=est[0],nm=window.__chartName?window.__chartName:(p=>ET.noteName(p,SP));
+    dBest=b;box.classList.toggle('weak',b.confidence<.45);
+    $('#tnDoN').textContent=nm(b.doPc);$('#tnDoP').textContent=Math.round(b.confidence*100)+'%';
+    const rel=nm((b.doPc+9)%12);
+    $('#tnDoS').textContent=nm(b.doPc)+' major / '+rel+' minor'+(est[1]&&est[1].confidence>.15?' · or '+nm(est[1].doPc)+' ('+Math.round(est[1].confidence*100)+'%)':'')+(b.confidence<.45?' · not sure yet':'');
+    $('#tnDoUse').hidden=false;
+  };
+  $('#tnDoUse').onclick=()=>{if(dBest&&window.__chartSetKey)window.__chartSetKey(dBest.doPc)};
+  $('#tnDoClr').onclick=()=>{dHist.fill(0);drawDo()};
   const vocalFrame=(now,r,loud)=>{
     const a4=+$('#tnRef').value||440;
     const st=VT.update(now,r?ET.freqToMidi(r.freq,a4):null,r?r.clarity:0);
@@ -84,6 +105,8 @@
       /* sound present: always follow the voice, whatever it does */
       const n=ET.nearestNote(ET.midiToFreq(st.midi,a4),a4,SP);
       lastShown={n,st};lastShownAt=now;
+      if(st.status!=='unsure')feedDo(now,st.midi,st.confidence);
+      if(now>=dShow){dShow=now+400;drawDo()}
       vocalView(n,st);
       t.classList.toggle('ok',st.status==='tracking'&&Math.abs(st.cents)<=5);
       msg(st.status==='unsure'?'Not sure yet…':'');

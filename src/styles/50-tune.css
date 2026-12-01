@@ -116,3 +116,14 @@
 .shGrid button.on{border-color:var(--acc);color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
 #tnChord.tent #tnCh{opacity:.42}
 #tnChord.tent #tnChSub{color:var(--mut)}
+/* Do estimate (Vocal tab) */
+#tnDo{display:none;flex-direction:column;align-items:center;gap:4px;width:100%;margin-top:4px}
+#tune[data-mode=vocal] #tnDo{display:flex}
+#tnDo .doRow{display:flex;align-items:baseline;gap:8px}
+#tnDo .doL{font-size:14px;color:var(--mut)}
+#tnDoN{font-size:34px;font-weight:700;letter-spacing:-.02em;color:var(--acc);line-height:1}
+#tnDoP{font-size:14px;color:var(--mut);font-variant-numeric:tabular-nums}
+#tnDoS{font-size:13px;color:var(--mut);min-height:1.2em;text-align:center}
+#tnDo .doBtns{display:flex;gap:8px}
+#tnDo .doBtns button{padding:7px 12px;font-size:13px;background:var(--card);color:var(--fg);border:1px solid var(--ln)}
+#tnDo.weak #tnDoN{opacity:.5}

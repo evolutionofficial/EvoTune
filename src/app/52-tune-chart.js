@@ -189,6 +189,6 @@
     $$('#tnQR').onclick=()=>{if(sheetFor){delete over[sheetFor];save();draw()}closeQ()};
     draw();
   }
-  window.__chartRedraw=draw;window.__chartStop=stop;window.__chartAudio=()=>({ctx,out});window.__chartVoicing=(k,d,q)=>{const o=key;key=k;const r=voicing(tonicMidi()+d,q);key=o;return r};
+  window.__chartSetKey=pc=>{key=((pc%12)+12)%12;save();stop();draw()};window.__chartName=pc=>tonicName(pc);window.__chartRedraw=draw;window.__chartStop=stop;window.__chartAudio=()=>({ctx,out});window.__chartVoicing=(k,d,q)=>{const o=key;key=k;const r=voicing(tonicMidi()+d,q);key=o;return r};
   init();
 })();
