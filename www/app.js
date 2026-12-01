@@ -141,7 +141,42 @@ function createVocalTracker(opts = {}) {
   };
 }
 
-return {SHARP,FLAT,noteName,freqToMidi,midiToFreq,nearestNote,noteLabel,detectPitch,rms,createVocalTracker};
+// Guitar and bass tunings as MIDI note numbers, lowest string first (E2 = 40, E1 = 28, B0 = 23).
+const PRESETS = {
+  guitar: [
+    { id: 'std', name: 'Standard', strings: [40, 45, 50, 55, 59, 64] },
+    { id: 'eb', name: 'Eb (half step down)', strings: [39, 44, 49, 54, 58, 63] },
+    { id: 'dstd', name: 'D standard', strings: [38, 43, 48, 53, 57, 62] },
+    { id: 'dropd', name: 'Drop D', strings: [38, 45, 50, 55, 59, 64] },
+    { id: 'dropc', name: 'Drop C', strings: [36, 43, 48, 53, 57, 62] },
+    { id: 'dropb', name: 'Drop B', strings: [35, 42, 47, 52, 56, 61] },
+    { id: 'dropa', name: 'Drop A', strings: [33, 40, 45, 50, 54, 59] },
+    { id: 'g7', name: '7-string', strings: [35, 40, 45, 50, 55, 59, 64] },
+    { id: 'g7dropa', name: '7-string Drop A', strings: [33, 40, 45, 50, 55, 59, 64] },
+  ],
+  bass: [
+    { id: 'b4', name: '4-string', strings: [28, 33, 38, 43] },
+    { id: 'b4dropd', name: '4-string Drop D', strings: [26, 33, 38, 43] },
+    { id: 'b5', name: '5-string', strings: [23, 28, 33, 38, 43] },
+    { id: 'b5dropa', name: '5-string Drop A', strings: [21, 28, 33, 38, 43] },
+    { id: 'b6', name: '6-string', strings: [23, 28, 33, 38, 43, 48] },
+  ],
+};
+
+// Strings of a preset with the user's per-string semitone changes applied (offsets: array, same length).
+function applyOffsets(strings, offsets) { return strings.map((m, i) => m + ((offsets && offsets[i]) || 0)); }
+
+// Which string is the played pitch closest to? midi is fractional. -> { idx, cents } (cents relative to that string)
+function nearestString(midi, strings) {
+  let idx = 0, best = Infinity;
+  strings.forEach((s, i) => { const d = Math.abs(midi - s); if (d < best) { best = d; idx = i; } });
+  return { idx, cents: (midi - strings[idx]) * 100 };
+}
+
+// Lowest string decides how long the analysis window must be: below ~38 Hz two periods need more than 4096 samples at 48 kHz.
+function windowFor(strings) { return strings.some((m) => m < 24) ? 8192 : 4096; }
+
+return {SHARP,FLAT,noteName,freqToMidi,midiToFreq,nearestNote,noteLabel,detectPitch,rms,createVocalTracker,PRESETS,applyOffsets,nearestString,windowFor};
 })();
 /* ===== src/app/01-core.js ===== */
 const K='evolyric-v1',$=s=>document.querySelector(s);
@@ -2616,20 +2651,69 @@ const TuneMic=(()=>{
   };
   return api;
 })();
+/* ===== src/app/50-tune-strings.js ===== */
+/* EvoTune: guitar and bass tuning data + the tuning sheet (presets and per-string semitone edits).
+   The chosen preset and any custom edits are saved on this device, separately for guitar and bass. */
+const TuneStr=(()=>{
+  const $=s=>document.querySelector(s);
+  const KEY='evotune.tun';
+  let st={guitar:{id:'std',off:null},bass:{id:'b4',off:null}};          /* off = per-string semitone edits (array) or null */
+  try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j)for(const m of['guitar','bass'])if(j[m]&&ET.PRESETS[m].some(p=>p.id===j[m].id||j[m].id==='custom'))st[m]=j[m]}catch(e){}
+  const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
+  let mode='guitar',SPf=()=>({mode:'sharp'}),onChange=()=>{};
+  const preset=m=>ET.PRESETS[m].find(p=>p.id===st[m].id)||ET.PRESETS[m][0];
+  const base=m=>st[m].id==='custom'?(st[m].base?ET.PRESETS[m].find(p=>p.id===st[m].base):ET.PRESETS[m][0]):preset(m);
+  const strings=m=>ET.applyOffsets(base(m).strings,st[m].off);
+  const label=m=>st[m].id==='custom'?'Custom':preset(m).name;
+  const nm=(midi)=>ET.noteName(((midi%12)+12)%12,SPf())+Math.floor(midi/12-1);
+  const api={
+    setMode(m){mode=m;api.draw(-1)},
+    strings:()=>strings(mode),
+    window:()=>ET.windowFor(strings(mode)),
+    label:()=>label(mode),
+    /* chips row; active = index of the string being tuned (-1 none), ok = in tune */
+    draw(active,ok){
+      const s=strings(mode),el=$('#tnStr');
+      el.innerHTML=s.map((m,i)=>'<button type="button" tabindex="-1" class="'+(i===active?(ok?'ok':'on'):'')+'">'+ET.noteName(((m%12)+12)%12,SPf())+'<small>'+(s.length-i)+'</small></button>').join('');
+      $('#tnPre').textContent=label(mode);
+    },
+    spelling(f){SPf=f},
+    onChange(f){onChange=f},
+    noteLabel:nm,
+  };
+  const open=o=>{$('#tnTu').hidden=!o;$('#tnTuBg').hidden=!o;if(o)sheet()};
+  const sheet=()=>{
+    $('#tnTuH').textContent=(mode==='guitar'?'Guitar':'Bass')+' tuning';
+    $('#tnTuL').innerHTML=ET.PRESETS[mode].map(p=>'<button type="button" data-id="'+p.id+'" class="'+(st[mode].id===p.id?'on':'')+'">'+p.name+'<small>'+p.strings.slice().map(nm).join(' ')+'</small></button>').join('')
+      +(st[mode].id==='custom'?'<button type="button" class="on" data-id="custom">Custom<small>'+strings(mode).map(nm).join(' ')+'</small></button>':'');
+    const s=strings(mode),off=st[mode].off||[];
+    $('#tnTuS').innerHTML='<h4>Change a string by semitones (makes it Custom)</h4>'+s.map((m,i)=>'<div class="row"><span>String '+(s.length-i)+'</span><button type="button" data-i="'+i+'" data-d="-1" aria-label="Lower">−</button><b>'+nm(m)+'</b><button type="button" data-i="'+i+'" data-d="1" aria-label="Higher">+</button></div>').join('');
+  };
+  $('#tnPre').onclick=()=>open(true);$('#tnTuX').onclick=$('#tnTuBg').onclick=()=>open(false);
+  $('#tnTuL').onclick=e=>{const b=e.target.closest('button');if(!b)return;const id=b.dataset.id;if(id!=='custom')st[mode]={id,off:null};save();sheet();api.draw(-1);onChange()};
+  $('#tnTuS').onclick=e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.i,d=+b.dataset.d;
+    const cur=st[mode];const baseId=cur.id==='custom'?cur.base:cur.id;
+    const off=(cur.off||new Array(ET.PRESETS[mode][0].strings.length).fill(0)).slice();
+    const n=base(mode).strings.length;while(off.length<n)off.push(0);
+    off[i]=(off[i]||0)+d;
+    st[mode]={id:off.some(x=>x)?'custom':baseId,base:baseId,off:off.some(x=>x)?off:null};
+    save();sheet();api.draw(-1);onChange()};
+  return api;
+})();
 /* ===== src/app/51-tune-chromatic.js ===== */
-/* EvoTune: tuner screen (Chromatic and Vocal modes). Detection maths lives in src/core (pitch.js, notes.js, vocal.js). */
+/* EvoTune: tuner screen (Chromatic, Vocal, Guitar and Bass modes). Detection maths lives in src/core (pitch.js, notes.js, vocal.js). */
 (()=>{
   const $=s=>document.querySelector(s);
   /* vocal looks at the newest 2048 samples only (about 43 ms): quicker for fast singing; clarity is more forgiving */
-  const MODE={chromatic:{minHz:40,maxHz:1500,clarity:0.6},vocal:{minHz:65,maxHz:1100,clarity:0.5,win:2048}};
-  const VT=ET.createVocalTracker({autoLock:false});   /* follows the voice all the time; Lock is manual */
+  const MODE={chromatic:{minHz:40,maxHz:1500,clarity:0.6},vocal:{minHz:65,maxHz:1100,clarity:0.5,win:2048},
+    guitar:{minHz:45,maxHz:700,clarity:0.7},bass:{minHz:28,maxHz:400,clarity:0.65}};   /* guitar/bass: window comes from the lowest string */
+  const VT=ET.createVocalTracker({autoLock:false});   /* follows the voice all the time */
   let lastShown=null,lastShownAt=0;
   let mode='chromatic',raf=0,lastGood=0,hist=[],shown=false;
   const GAIN_MIN=0.0012,HOLD_MS=350;     /* very sensitive: speech and quiet singing count */
   let floor=0.003;                                    /* running estimate of the room noise level */
-  const holdMs=()=>+$('#tnHold').value||0;
-  try{const h=localStorage.getItem('evotune.hold');if(h!=null)$('#tnHold').value=h}catch(e){}
-  $('#tnHold').onchange=()=>{try{localStorage.setItem('evotune.hold',$('#tnHold').value)}catch(e){}};
+  const HOLD=5000;                                     /* after the sound stops, the last note stays on screen (dimmed) this long */
+  const holdMs=()=>HOLD;
   /* Accidental spelling preference: sharps, flats, or custom per note. Saved on this device. */
   let SP={mode:'sharp',custom:{1:'#',3:'#',6:'#',8:'#',10:'#'}};
   try{const j=JSON.parse(localStorage.getItem('evotune.spell')||'null');if(j&&j.mode)SP={mode:j.mode,custom:Object.assign(SP.custom,j.custom||{})}}catch(e){}
@@ -2639,12 +2723,14 @@ const TuneMic=(()=>{
     document.querySelectorAll('#tnSpM button').forEach(b=>b.classList.toggle('on',b.dataset.s===SP.mode));
     $('#tnSpC').innerHTML=[1,3,6,8,10].map(pc=>{const cur=ET.noteName(pc,SP);return '<button type="button" data-pc="'+pc+'">'+cur+'<small>'+ET.SHARP[pc]+' / '+ET.FLAT[pc]+'</small></button>'}).join('');
     $('#tnSpP').textContent=[0,1,2,3,4,5,6,7,8,9,10,11].map(p=>ET.noteName(p,SP)).join('  ');
+    if(mode==='guitar'||mode==='bass')TuneStr.draw(-1);
     $('#tnSpB').textContent=SP.mode==='sharp'?'C♯':SP.mode==='flat'?'D♭':'C♯/D♭';
   };
   const spOpen=o=>{$('#tnSp').hidden=!o;$('#tnSpBg').hidden=!o;if(o)spDraw()};
   $('#tnSpB').onclick=()=>spOpen(true);$('#tnSpX').onclick=$('#tnSpBg').onclick=()=>spOpen(false);
   $('#tnSpM').onclick=e=>{const b=e.target.closest('button');if(!b)return;SP.mode=b.dataset.s;spSave();spDraw()};
   $('#tnSpC').onclick=e=>{const b=e.target.closest('button');if(!b)return;const pc=+b.dataset.pc;SP.custom[pc]=SP.custom[pc]==='b'?'#':'b';SP.mode='custom';spSave();spDraw()};
+  TuneStr.spelling(()=>SP);TuneStr.onChange(()=>{sShown=null;sHist=[]});
   spDraw();
   const msg=t=>{$('#tnMsg').textContent=t};
   const view=(n,cents,f)=>{
@@ -2669,8 +2755,9 @@ const TuneMic=(()=>{
     const b=TuneMic.read();if(!b)return;
     const now=performance.now(),lv=ET.rms(b),g=gate(lv);
     let r=null;
-    if(lv>g){const M=MODE[mode];r=ET.detectPitch(M.win?b.subarray(b.length-M.win):b,TuneMic.sampleRate,M);if(r&&r.clarity<M.clarity)r=null}
+    if(lv>g){const M=MODE[mode],w=M.win||(mode==='chromatic'?4096:TuneStr.window());r=ET.detectPitch(w<b.length?b.subarray(b.length-w):b,TuneMic.sampleRate,M);if(r&&r.clarity<M.clarity)r=null}
     if(mode==='vocal')return vocalFrame(now,r,lv>g);
+    if(mode==='guitar'||mode==='bass')return stringFrame(now,r,lv>g);
     if(r){
       hist.push(r.freq);if(hist.length>3)hist.shift();
       const f=[...hist].sort((a,c)=>a-c)[hist.length>>1];       /* median of the last 3 readings */
@@ -2686,20 +2773,42 @@ const TuneMic=(()=>{
   const vocalFrame=(now,r,loud)=>{
     const a4=+$('#tnRef').value||440;
     const st=VT.update(now,r?ET.freqToMidi(r.freq,a4):null,r?r.clarity:0);
-    const t=$('#tune'),lockBtn=$('#tnLock');
-    t.classList.toggle('locked',st.status==='locked');
-    lockBtn.textContent=st.status==='locked'?'Release':'Lock';lockBtn.disabled=st.midi==null;
+    const t=$('#tune');
     if(st.midi!=null){
       /* sound present: always follow the voice, whatever it does */
       const n=ET.nearestNote(ET.midiToFreq(st.midi,a4),a4,SP);
       lastShown={n,st};lastShownAt=now;
       vocalView(n,st);
-      t.classList.toggle('ok',st.status==='tracking'&&Math.abs(st.cents)<=5||st.status==='locked');
-      msg(st.status==='locked'?'Locked. Tap Release for a new note.':st.status==='unsure'?'Not sure yet…':'');
+      t.classList.toggle('ok',st.status==='tracking'&&Math.abs(st.cents)<=5);
+      msg(st.status==='unsure'?'Not sure yet…':'');
       return}
     /* no sound: keep the last note on screen (dimmed) for the Hold time, then clear */
     if(lastShown&&now-lastShownAt<holdMs()){vocalView(lastShown.n,lastShown.st);t.classList.add('held');t.classList.remove('ok');msg('Held');return}
     lastShown=null;vocalView(null);msg(loud?'Not sure yet…':'Listening…');
+  };
+  /* Guitar / Bass: find the nearest string of the chosen tuning and show how far off it is. */
+  let sHist=[],sGood=0,sShown=null;
+  const stringFrame=(now,r,loud)=>{
+    const t=$('#tune');
+    if(r){
+      sHist.push(r.freq);if(sHist.length>3)sHist.shift();
+      const f=[...sHist].sort((a,c)=>a-c)[sHist.length>>1],a4=+$('#tnRef').value||440;
+      const ss=TuneStr.strings(),ns=ET.nearestString(ET.freqToMidi(f,a4),ss);
+      sGood=now;sShown={f,idx:ns.idx,cents:ns.cents,m:ss[ns.idx]};stringView(sShown,false);return}
+    if(sShown&&now-sGood<holdMs()){stringView(sShown,true);return}
+    sShown=null;sHist=[];stringView(null);msg(loud?'Not sure yet…':'Pluck a string…');
+  };
+  const stringView=(x,held)=>{
+    const t=$('#tune');t.classList.toggle('held',!!held);
+    if(!x){$('#tnName').textContent='–';$('#tnOct').textContent='';$('#tnHz').textContent='';$('#tnCents').textContent='';$('#tnNeedle').style.opacity='.35';t.classList.remove('ok');TuneStr.draw(-1);return}
+    const m=x.m,c=Math.max(-50,Math.min(50,x.cents)),inTune=Math.abs(x.cents)<=3;
+    $('#tnName').textContent=ET.noteName(((m%12)+12)%12,SP);$('#tnOct').textContent=Math.floor(m/12)-1;
+    $('#tnHz').textContent=x.f.toFixed(1)+' Hz';
+    $('#tnNeedle').style.left=(50+c)+'%';$('#tnNeedle').style.opacity=held?'.3':'1';
+    $('#tnCents').textContent=(c>0?'+':'')+Math.round(x.cents)+' cents';
+    t.classList.toggle('ok',inTune&&!held);
+    TuneStr.draw(x.idx,inTune&&!held);
+    msg(held?'Held':inTune?'In tune':x.cents<0?'Too low. Tighten the string.':'Too high. Loosen the string.');
   };
   const vocalView=(n,st)=>{
     const t=$('#tune');t.classList.remove('held');shown=!!n;
@@ -2710,13 +2819,12 @@ const TuneMic=(()=>{
     $('#tnNeedle').style.left=(50+c)+'%';$('#tnNeedle').style.opacity='1';
   };
   const setMode=m=>{
-    if(m===mode)return;mode=m;VT.release();lastShown=null;hist=[];view(null);vocalView(null);
+    if(m===mode)return;mode=m;VT.release();lastShown=null;sShown=null;sHist=[];if(m==='guitar'||m==='bass')TuneStr.setMode(m);hist=[];view(null);vocalView(null);
     $('#tune').dataset.mode=m;
     document.querySelectorAll('#tnModes button').forEach(x=>{const on=x.dataset.m===m;x.classList.toggle('on',on);x.setAttribute('aria-selected',on)});
     try{localStorage.setItem('evotune.mode',m)}catch(e){}
   };
   document.querySelectorAll('#tnModes button:not(:disabled)').forEach(x=>x.addEventListener('click',()=>setMode(x.dataset.m)));
-  $('#tnLock').onclick=()=>{if(VT.locked)VT.release();else VT.lock()};
   $('#tune').dataset.mode='chromatic';
   try{const m=localStorage.getItem('evotune.mode');if(m&&MODE[m])setMode(m)}catch(e){}
   /* The microphone starts by itself. If the browser blocks it, tapping the screen tries again. iOS also needs a

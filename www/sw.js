@@ -1,4 +1,4 @@
-const V='evotune-app-3-05ab640c',F='evobeat-fonts';
+const V='evotune-app-3-361ac26c',F='evobeat-fonts';
 const TUTIMG=['g_home','g_add','g_edit2','g_play','g_queue','g_temp','g_prefs','g_gear'].flatMap(n=>['id','en'].map(l=>'man/'+n+'_'+l+'.webp'));
 const SHELL=['./','app.js','manifest.webmanifest','config.js','cloud.js','legal.js','tutorial.js',...TUTIMG,'vendor/supabase.js','icon-192.png','icon-512.png','apple-touch-icon.png'];
 /* v167: Safari refuses a page the service worker answers with a redirected response ("Response served by service worker has

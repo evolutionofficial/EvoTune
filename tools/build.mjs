@@ -19,8 +19,8 @@ if (!tpl.includes('/*@APP_CSS@*/')) throw new Error('src/index.html lost its /*@
 writeFileSync('www/index.html', tpl.replace('/*@APP_CSS@*/', () => cat('src/styles', '.css').trimEnd()));
 // src/core is plain ES modules (tested with Vitest). For the browser we strip `export`/`import` and wrap them
 // into one scope that exposes `ET`, placed before the app code.
-const core = ['notes', 'pitch', 'vocal'].map((f) => readFileSync(`src/core/${f}.js`, 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '')).join('\n');
-const coreJs = `/* ===== src/core ===== */\nconst ET=(()=>{\n${core}\nreturn {SHARP,FLAT,noteName,freqToMidi,midiToFreq,nearestNote,noteLabel,detectPitch,rms,createVocalTracker};\n})();\n`;
+const core = ['notes', 'pitch', 'vocal', 'tunings'].map((f) => readFileSync(`src/core/${f}.js`, 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '')).join('\n');
+const coreJs = `/* ===== src/core ===== */\nconst ET=(()=>{\n${core}\nreturn {SHARP,FLAT,noteName,freqToMidi,midiToFreq,nearestNote,noteLabel,detectPitch,rms,createVocalTracker,PRESETS,applyOffsets,nearestString,windowFor};\n})();\n`;
 writeFileSync('www/app.js', banner + coreJs + cat('src/app', '.js'));
 console.log('built www/index.html, www/app.js');
 
