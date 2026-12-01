@@ -40,6 +40,16 @@ describe('chord detection', () => {
   });
 });
 
+describe('priority: 1st and 3rd decide, a 7th only if it clearly sounds', () => {
+  const mix = (a, b, k) => { const o = new Float32Array(N); for (let i = 0; i < N; i++) o[i] = a[i] + k * b[i]; return o; };
+  const run = (buf) => { const a = createChordAnalyzer(); let s; for (let i = 0; i < 10; i++) s = a.push(buf, SR); return s; };
+  it('root + 3rd alone are enough: C+E is C, A+C is Am', () => { expect(name(listen([48, 52]).chord)).toBe('C'); expect(name(listen([45, 48, 57, 60]).chord)).toBe('Am'); });
+  it('a faint 7th is rounded to the triad (C with a very quiet Bb stays C)', () => { expect(name(run(mix(chord([48, 52, 55, 60, 64]), chord([58], { noise: 0 }), 0.04)).chord)).toBe('C'); });
+  it('a clear 7th is kept (C with a loud Bb is C7)', () => { expect(name(run(mix(chord([48, 52, 55, 60, 64]), chord([58], { noise: 0 }), 0.9)).chord)).toBe('C7'); });
+  it('the 5th decides dim: lowered 5th = Bdim, normal 5th = Bm', () => { expect(name(listen([47, 53, 59, 62]).chord)).toBe('Bdim'); expect(name(listen([47, 54, 59, 62]).chord)).toBe('Bm'); });
+  it('a quiet, far-away source still gets the chord', () => { expect(name(listen([45, 52, 57, 60, 64], { level: 0.004, noise: 0.0004 }, 14).chord)).toBe('Am'); });
+});
+
 describe('key detection', () => {
   const prog = (chords, rounds) => { const a = createChordAnalyzer(); let s; for (let r = 0; r < rounds; r++) for (const c of chords) for (let i = 0; i < 6; i++) s = a.push(chord(c), SR); return s; };
   const kn = (k) => NAMES[k.tonic] + ' ' + k.mode;
