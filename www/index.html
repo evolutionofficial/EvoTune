@@ -577,13 +577,36 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
 #tnRtaFz,#tnRtaRs{background:var(--card);color:var(--fg);border:1px solid var(--ln)}
 #tnRtaFz.on{background:var(--acc);color:var(--bg);border-color:var(--acc)}
 #tnRtaHint{font-size:12px;color:var(--mut);text-align:center;max-width:34ch;line-height:1.4}
+
+/* dB SPL mode */
+#tnSpl{display:none;flex-direction:column;align-items:center;gap:10px;width:100%;max-width:440px}
+#tune[data-mode=spl] #tnSpl{display:flex}
+#tune[data-mode=spl] #tnBody>:not(#tnSpl):not(#tnMsg){display:none!important}
+#tnSplTop{display:flex;align-items:baseline;gap:8px}
+#tnSplDb{font-size:min(26vw,104px,13dvh);line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.02em;color:var(--fg);transition:color .2s}
+#tnSplU{font-size:20px;color:var(--mut)}
+#tnSplSub{display:flex;gap:12px;font-size:12px;color:var(--mut);letter-spacing:.04em}
+#tnSplCal.on{color:#7ddc8a}
+#tnSplBar{position:relative;width:min(94vw,420px);height:14px;border-radius:7px;background:linear-gradient(90deg,#7ddc8a 0%,#7ddc8a 40%,#ffc83d 55%,#ff9a2e 70%,#ff5a4d 100%);opacity:.9;overflow:hidden}
+#tnSplBar i{position:absolute;top:0;bottom:0;right:0;left:0;background:rgba(20,16,12,.82);transform-origin:right;transform:scaleX(1)}
+#tnSplBar u{position:absolute;top:0;bottom:0;width:2px;background:var(--fg);text-decoration:none;left:0}
+#tnSplCv{width:min(94vw,420px);height:92px;display:block;border-radius:10px;background:rgba(240,160,75,.06)}
+#tnSplStats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:min(94vw,420px)}
+#tnSplStats div{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 4px;border-radius:12px;border:1px solid var(--ln);background:var(--card)}
+#tnSplStats small{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
+#tnSplStats b{font-size:18px;font-variant-numeric:tabular-nums}
+#tnSplWarn{min-height:1.3em;font-size:13px;color:#ff9a8a;text-align:center}
+#tnSplRs,#tnSplCb,#tnSplDef{background:var(--card);color:var(--fg);border:1px solid var(--ln)}
+.splCb{display:flex;align-items:center;justify-content:center;gap:16px}
+.splCb button{width:56px;height:48px;border-radius:12px;border:1px solid var(--ln);background:var(--bg);color:var(--fg);font:700 24px/1 inherit}
+.splCb b{min-width:3.6em;text-align:center;font-size:30px;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
 
 <section id="tune" class="v">
   <div class="hd"><h1><span class="wm"><span>Evo<i>Tune</i></span><small class="by">Evolution Digital Studio</small></span></h1><button class="ic" id="tnLib" type="button" aria-label="Settings">☰</button></div>
-  <div id="tnModes" role="tablist" aria-label="Mode"><button id="tnAuto" class="auto on" type="button" aria-pressed="true">Auto</button><button data-m="chromatic" class="on" type="button">Chromatic</button><button data-m="vocal" type="button">Vocal</button><button data-m="guitar" type="button">Guitar</button><button data-m="bass" type="button">Bass</button><button data-m="drum" type="button">Drum</button><button data-m="rta" type="button">RTA</button><button data-m="chord" type="button">Chord</button></div>
+  <div id="tnModes" role="tablist" aria-label="Mode"><button id="tnAuto" class="auto on" type="button" aria-pressed="true">Auto</button><button data-m="chromatic" class="on" type="button">Chromatic</button><button data-m="vocal" type="button">Vocal</button><button data-m="guitar" type="button">Guitar</button><button data-m="bass" type="button">Bass</button><button data-m="drum" type="button">Drum</button><button data-m="rta" type="button">RTA</button><button data-m="spl" type="button">dB</button><button data-m="chord" type="button">Chord</button></div>
   <div id="tnBody">
     <div id="tnKitPick">
       <div id="tnKitImg"><img src="img/drum-kit.webp" alt="Drum kit" width="786" height="556" draggable="false">
@@ -607,6 +630,16 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
       <div class="dSeg" id="tnRtaSeg" role="group" aria-label="Number of bands"><button data-n="28" type="button">28</button><button data-n="48" type="button">48</button><button data-n="60" type="button">60</button></div>
       <div class="dBtns2"><button id="tnRtaFz" class="pill alt" type="button" aria-pressed="false">Freeze</button><button id="tnRtaRs" class="pill alt" type="button">Reset peaks</button></div>
       <div id="tnRtaHint">The phone microphone is not calibrated. Use it to compare, and to find the frequency that sticks out.</div>
+    </div>
+    <div id="tnSpl">
+      <div id="tnSplTop"><b id="tnSplDb">–</b><span id="tnSplU">dB(A)</span></div>
+      <div id="tnSplSub"><span id="tnSplT">Fast</span><span id="tnSplCal">Not calibrated</span></div>
+      <div id="tnSplBar" aria-hidden="true"><i></i><u></u></div>
+      <canvas id="tnSplCv" aria-hidden="true"></canvas>
+      <div id="tnSplStats"><div><small>Leq</small><b id="tnSplLeq">–</b></div><div><small>Max</small><b id="tnSplMax">–</b></div><div><small>Min</small><b id="tnSplMin">–</b></div><div><small>Peak</small><b id="tnSplPk">–</b></div></div>
+      <div id="tnSplWarn" role="status"></div>
+      <div class="dBtns2"><div class="dSeg" id="tnSplW" role="group" aria-label="Weighting"><button data-w="A" type="button">A</button><button data-w="C" type="button">C</button><button data-w="Z" type="button">Z</button></div><div class="dSeg" id="tnSplTm" role="group" aria-label="Response"><button data-t="F" type="button">Fast</button><button data-t="S" type="button">Slow</button></div></div>
+      <div class="dBtns2"><button id="tnSplRs" class="pill alt" type="button">Reset</button><button id="tnSplCb" class="pill alt" type="button" aria-haspopup="dialog">Calibrate</button></div>
     </div>
     <div id="tnNote" aria-live="polite"><b id="tnName">–</b><sup id="tnOct"></sup></div>
     <div id="tnConf" aria-label="Confidence"></div>
@@ -675,6 +708,15 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
     <div id="tnPrL"></div>
     <div class="prNote">Starting points from published tuning charts. The size sets the note; head and depth change the character. Hit a drum at the sound you call Medium and press Mark as Medium to fit these numbers to your own drum.</div>
     <button id="tnPrX" class="pill alt" type="button">Done</button>
+  </div>
+  <div id="tnSplBg" class="shBg" hidden></div>
+  <div id="tnSplSh" class="sh" role="dialog" aria-label="Calibrate the level meter" hidden>
+    <h3>Calibrate</h3>
+    <div class="prNote">Hold a reference sound level meter next to the phone (or play a 94 dB calibrator tone), then enter what that meter reads. Use the same weighting on both. Phone microphones differ, so this is what makes the number mean something.</div>
+    <div class="splCb"><button id="tnSplDn" type="button" aria-label="Lower">−</button><b id="tnSplRef">94.0</b><button id="tnSplUp" type="button" aria-label="Higher">+</button></div>
+    <button id="tnSplSet" class="pill" type="button">Set reading to this</button>
+    <button id="tnSplDef" class="pill alt" type="button">Back to the default</button>
+    <button id="tnSplX" class="pill alt" type="button">Done</button>
   </div>
   <div id="tnKBg" class="shBg" hidden></div>
   <div id="tnK" class="sh" role="dialog" aria-label="Key" hidden>

@@ -849,7 +849,102 @@ function createRta(opts = {}) {
 
 return {ISO,LAYOUTS,layout,bandLevels,peak,createRta};
 })();
-const ET=Object.assign({},__m_fft,__m_notes,__m_pitch,__m_vocal,__m_tunings,__m_source,__m_smooth,__m_chord,__m_scale,__m_drum,__m_drumprofile,__m_rta);
+const __m_spl=(()=>{
+// Sound level meter maths: A / C frequency weighting (IEC 61672 curves as digital filters), Fast / Slow time weighting, Leq, Max, Min, Peak.
+// Pure functions, no browser APIs (same rule as the rest of src/core).
+//
+// Levels are dB relative to full scale (RMS) plus an `offset` that turns them into dB SPL. A phone microphone is not calibrated: the
+// default offset is only a typical value, and the drummer sets the real one against a reference meter or a 94 dB calibrator.
+
+const F1 = 20.598997, F2 = 107.65265, F3 = 737.86223, F4 = 12194.217;     // the corner frequencies of the A and C curves (Hz)
+
+// One second-order section of the analog curve, (b2 s^2 + b1 s + b0) / (s^2 + a1 s + a0), as a digital biquad (bilinear transform).
+function biquad(b2, b1, b0, a1, a0, fs) {
+  const c = 2 * fs, c2 = c * c;
+  const B0 = b2 * c2 + b1 * c + b0, B1 = -2 * b2 * c2 + 2 * b0, B2 = b2 * c2 - b1 * c + b0;
+  const A0 = c2 + a1 * c + a0, A1 = -2 * c2 + 2 * a0, A2 = c2 - a1 * c + a0;
+  return { b: [B0 / A0, B1 / A0, B2 / A0], a: [A1 / A0, A2 / A0], z1: 0, z2: 0 };
+}
+// Known limit: near 16 kHz the digital curve reads up to about 4 dB lower than the analog one (3 dB at 48 kHz), where a phone hears almost nothing.
+// Each corner is pre-warped (tan) so it lands where the curve puts it, which keeps the top of the range close at 44.1 and 48 kHz.
+const warp = (f, fs) => 2 * Math.PI * (fs / Math.PI) * Math.tan(Math.PI * f / fs);
+
+function sections(type, fs) {
+  const w1 = warp(F1, fs), w2 = warp(F2, fs), w3 = warp(F3, fs), w4 = warp(F4, fs);
+  if (type === 'A') return [biquad(1, 0, 0, 2 * w1, w1 * w1, fs), biquad(0, 1, 0, w2 + w3, w2 * w3, fs), biquad(0, 1, 0, 2 * w4, w4 * w4, fs)];
+  if (type === 'C') return [biquad(1, 0, 0, 2 * w1, w1 * w1, fs), biquad(0, 0, 1, 2 * w4, w4 * w4, fs)];
+  return [];
+}
+function mag(secs, f, fs) {                                     // |H| of the cascade at f Hz
+  const w = 2 * Math.PI * f / fs, c1 = Math.cos(w), s1 = Math.sin(w), c2 = Math.cos(2 * w), s2 = Math.sin(2 * w);
+  let m = 1;
+  for (const q of secs) {
+    const nr = q.b[0] + q.b[1] * c1 + q.b[2] * c2, ni = -(q.b[1] * s1 + q.b[2] * s2);
+    const dr = 1 + q.a[0] * c1 + q.a[1] * c2, di = -(q.a[0] * s1 + q.a[1] * s2);
+    m *= Math.hypot(nr, ni) / Math.hypot(dr, di);
+  }
+  return m;
+}
+
+// A weighting filter: createWeighting('A' | 'C' | 'Z', sampleRate) -> { process(x: Float32Array) -> Float64Array } with 0 dB at 1 kHz. 'Z' = flat.
+function createWeighting(type, fs) {
+  const secs = sections(type, fs), gain = secs.length ? 1 / mag(secs, 1000, fs) : 1;
+  return {
+    process(x) {
+      const y = new Float64Array(x.length);
+      for (let i = 0; i < x.length; i++) {
+        let v = x[i];
+        for (const q of secs) { const o = q.b[0] * v + q.z1; q.z1 = q.b[1] * v - q.a[0] * o + q.z2; q.z2 = q.b[2] * v - q.a[1] * o; v = o; }
+        y[i] = v * gain;
+      }
+      return y;
+    },
+    reset() { for (const q of secs) q.z1 = q.z2 = 0; },
+    gainAt: (f) => (secs.length ? mag(secs, f, fs) * gain : 1),
+  };
+}
+
+const DEFAULT_OFFSET = 120;                              // dB SPL of a full-scale signal on a typical phone: a guess until calibrated
+const db = (ms) => 10 * Math.log10(Math.max(ms, 1e-14));
+
+// push(samples, nowMs) -> { db, leq, max, min, peak, clip }: the newest block of samples, as often as you like.
+//   db   = the time-weighted level now (Fast 125 ms or Slow 1 s), leq = average since the last reset, max / min = of db since the reset
+//   peak = the highest sample since the reset, clip = a sample came within 1 % of full scale (the microphone is overloaded: the real level is higher)
+function createSpl(opts = {}) {
+  const o = Object.assign({ sr: 48000, weighting: 'A', time: 'F', offset: DEFAULT_OFFSET }, opts);
+  let filt = createWeighting(o.weighting, o.sr), ms = 0, first = true, tLast = 0, sum = 0, cnt = 0, mx = -Infinity, mn = Infinity, pk = 0, clipAt = -1e9, warm = 0;
+  const state = () => ({ db: db(ms) + o.offset, leq: cnt ? db(sum / cnt) + o.offset : -Infinity, max: mx + o.offset, min: mn + o.offset, peak: db(pk * pk) + o.offset, clip: clipAt });
+  return {
+    push(x, now) {
+      if (!x.length) return state();
+      const dt = first ? 0 : (now - tLast) / 1000;
+      if (first || dt > 0.5) { first = false; warm = 0; }          // the first block, or a long gap (the tab was asleep): start the smoothing again
+      tLast = now;
+      const y = filt.process(x);
+      let s = 0, p = 0;
+      for (let i = 0; i < y.length; i++) s += y[i] * y[i];
+      for (let i = 0; i < x.length; i++) { const a = Math.abs(x[i]); if (a > p) p = a; }
+      const m = s / y.length, tau = o.time === 'S' ? 1 : 0.125;
+      ms = warm === 0 ? m : ms + (m - ms) * (1 - Math.exp(-Math.max(dt, 0.001) / tau));
+      warm += dt;
+      sum += s; cnt += y.length; if (p > pk) pk = p;
+      if (p >= 0.99) clipAt = now;
+      if (warm > 0.4) { const d = db(ms); if (d > mx) mx = d; if (d < mn) mn = d; }
+      return state();
+    },
+    set(k, v) {
+      if (k === 'weighting' && v !== o.weighting) { o.weighting = v; filt = createWeighting(v, o.sr); first = true }
+      else if (k === 'time') o.time = v;
+      else if (k === 'offset') o.offset = v;
+    },
+    get offset() { return o.offset; },
+    reset() { sum = 0; cnt = 0; mx = -Infinity; mn = Infinity; pk = 0; warm = 0; clipAt = -1e9; },
+  };
+}
+
+return {createWeighting,DEFAULT_OFFSET,createSpl};
+})();
+const ET=Object.assign({},__m_fft,__m_notes,__m_pitch,__m_vocal,__m_tunings,__m_source,__m_smooth,__m_chord,__m_scale,__m_drum,__m_drumprofile,__m_rta,__m_spl);
 /* ===== src/lib/evomic.js ===== */
 /* EvoMic: one dependable microphone for every Evo app.
    Plain script, no dependencies: copy this single file into any app (it defines the global `EvoMic`).
@@ -1210,7 +1305,7 @@ const TuneStr=(()=>{
   $('#tnMeter').addEventListener('click',()=>{PREF.meter=PREF.meter==='bars'?'needle':'bars';prefSave();applyMeter();if(typeof settingsRender==='function'&&$('#settings').classList.contains('on'))settingsRender()});
   /* vocal looks at the newest 2048 samples only (about 43 ms): quicker for fast singing; clarity is more forgiving */
   const MODE={chromatic:{minHz:40,maxHz:1500,clarity:0.6,refine:true},vocal:{minHz:65,maxHz:1100,clarity:0.5,win:2048},
-    chord:{},drum:{},rta:{},
+    chord:{},drum:{},rta:{},spl:{},
     guitar:{minHz:45,maxHz:700,clarity:0.7,refine:true},bass:{minHz:28,maxHz:400,clarity:0.65,refine:true}};   /* guitar/bass: window comes from the lowest string */
   const VT=ET.createVocalTracker({autoLock:false});   /* follows the voice all the time */
   let lastShown=null,lastShownAt=0;
@@ -1267,6 +1362,7 @@ const TuneStr=(()=>{
     if(window.__chartOn)return;                       /* the chart is playing a chord: the mic would only hear that */
     const now=performance.now(),lv=ET.rms(b.subarray(b.length-2048)),g=gate();
     if(mode==='chord'){chordFrame(now,b,lv>g);return}
+    if(mode==='spl'){if(autoOn)setAuto(false);if(window.TuneSpl)window.TuneSpl.frame(now,b,TuneMic.sampleRate);return}
     if(mode==='rta'){if(autoOn)setAuto(false);if(window.TuneRta)window.TuneRta.frame(now,b,TuneMic.sampleRate);return}
     if(mode==='drum'){if(autoOn)setAuto(false);if(window.TuneDrum)window.TuneDrum.frame(now,b,TuneMic.sampleRate);return}   /* hits, not steady notes: Drum has its own listener */
     let r=null;
@@ -1448,7 +1544,7 @@ const TuneStr=(()=>{
   const setMode=(m,fromAuto)=>{
     if(m!=='vocal'&&window.__chartStop)window.__chartStop();
     if(m===mode)return;mode=m;VT.release();lastShown=null;sShown=null;sHist=[];SMS.reset();SMC.reset();if(m==='chord'){CA.resetChord();chHeld=false;$('#tnChHold').classList.remove('on');$('#tnChHold').textContent='Hold'}if(m==='guitar'||m==='bass')TuneStr.setMode(m);hist=[];view(null);vocalView(null);
-    $('#tune').dataset.mode=m;if(window.TuneDrum)window.TuneDrum.mode(m==='drum');if(window.TuneRta)window.TuneRta.mode(m==='rta');
+    $('#tune').dataset.mode=m;if(window.TuneDrum)window.TuneDrum.mode(m==='drum');if(window.TuneRta)window.TuneRta.mode(m==='rta');if(window.TuneSpl)window.TuneSpl.mode(m==='spl');
     document.querySelectorAll('#tnModes button[data-m]').forEach(x=>{const on=x.dataset.m===m;x.classList.toggle('on',on);x.setAttribute('aria-selected',on)});
     if(!fromAuto)try{localStorage.setItem('evotune.mode',m)}catch(e){}
   };
@@ -2045,6 +2141,77 @@ window.TuneRta=(()=>{
   build(n);
   if($('#tune').dataset.mode==='rta')mode(true);
   return {frame,mode,state:()=>R,bands:()=>n};
+})();
+/* ===== src/app/56-tune-spl.js ===== */
+/* EvoTune: dB SPL mode. A sound level meter: the level now (A, C or Z weighting; Fast or Slow), Leq, Max, Min, Peak, a 60 second history,
+   and a warning when the microphone is overloaded. The phone microphone is not calibrated, so the default reading is only a guess:
+   Calibrate sets it against a reference meter. Maths is src/core/spl.js; this file is the screen. */
+window.TuneSpl=(()=>{
+  const $=s=>document.querySelector(s),KEY='evotune.spl',LO=30,HI=130,HIST=600;
+  const S={w:'A',t:'F',offset:ET.DEFAULT_OFFSET,cal:false};
+  try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j&&typeof j==='object'){if(['A','C','Z'].includes(j.w))S.w=j.w;if(['F','S'].includes(j.t))S.t=j.t;if(isFinite(j.offset)&&j.offset>60&&j.offset<180){S.offset=j.offset;S.cal=!!j.cal}}}catch(e){}
+  const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+  let M=null,sr=0,on=false,tLast=0,tHist=0,last=null,ref=94,hist=[];
+  const cv=$('#tnSplCv'),cx=cv.getContext('2d');
+  const f1=v=>isFinite(v)?v.toFixed(1):'–';
+  const pct=d=>Math.max(0,Math.min(100,(d-LO)/(HI-LO)*100));
+  const zone=d=>d<70?'#7ddc8a':d<85?'var(--fg)':d<100?'#ff9a2e':'#ff5a4d';
+  const mk=()=>{M=ET.createSpl({sr,weighting:S.w,time:S.t,offset:S.offset})};
+  const labels=()=>{
+    document.querySelectorAll('#tnSplW button').forEach(b=>b.classList.toggle('on',b.dataset.w===S.w));
+    document.querySelectorAll('#tnSplTm button').forEach(b=>b.classList.toggle('on',b.dataset.t===S.t));
+    $('#tnSplU').textContent=S.w==='Z'?'dB':'dB('+S.w+')';
+    $('#tnSplT').textContent=S.t==='F'?'Fast':'Slow';
+    const c=$('#tnSplCal');c.textContent=S.cal?'Calibrated':'Not calibrated · reading is approximate';c.classList.toggle('on',S.cal);
+  };
+  const drawHist=()=>{
+    const w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;
+    const d=Math.min(3,window.devicePixelRatio||1);if(cv.width!==Math.round(w*d)||cv.height!==Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}
+    const W=cv.width,H=cv.height,acc=getComputedStyle($('#tune')).getPropertyValue('--acc').trim()||'#f0a04b';
+    cx.clearRect(0,0,W,H);cx.lineWidth=1;
+    for(const db of [50,70,90,110]){const y=Math.round(H*(1-pct(db)/100))+.5;cx.strokeStyle='rgba(255,255,255,.07)';cx.beginPath();cx.moveTo(0,y);cx.lineTo(W,y);cx.stroke()}
+    if(hist.length<2)return;
+    const x=i=>W-(hist.length-1-i)/(HIST-1)*W,y=v=>H*(1-pct(v)/100);
+    cx.beginPath();cx.moveTo(x(0),H);for(let i=0;i<hist.length;i++)cx.lineTo(x(i),y(hist[i]));cx.lineTo(x(hist.length-1),H);cx.closePath();
+    const g=cx.createLinearGradient(0,0,0,H);g.addColorStop(0,'rgba(240,160,75,.45)');g.addColorStop(1,'rgba(240,160,75,.05)');cx.fillStyle=g;cx.fill();
+    cx.beginPath();for(let i=0;i<hist.length;i++)i?cx.lineTo(x(i),y(hist[i])):cx.moveTo(x(i),y(hist[i]));
+    cx.strokeStyle=acc;cx.lineWidth=1.6*d;cx.lineJoin='round';cx.stroke();
+  };
+  const show=(o,now)=>{
+    const big=$('#tnSplDb');big.textContent=f1(o.db);big.style.color=zone(o.db);
+    $('#tnSplLeq').textContent=f1(o.leq);$('#tnSplMax').textContent=f1(o.max);$('#tnSplMin').textContent=f1(o.min);$('#tnSplPk').textContent=f1(o.peak);
+    $('#tnSplBar').firstElementChild.style.transform='scaleX('+(1-pct(o.db)/100).toFixed(3)+')';
+    $('#tnSplBar').lastElementChild.style.left='calc('+pct(o.max).toFixed(2)+'% - 1px)';
+    $('#tnSplWarn').textContent=now-o.clip<1500?'The microphone is overloaded. The real level is higher than shown.':'';
+  };
+  const frame=(now,b,rate)=>{
+    if(!on)return;
+    if(!M||rate!==sr){sr=rate;mk()}
+    const dt=tLast?now-tLast:0;tLast=now;
+    const m=Math.max(256,Math.min(b.length,dt?Math.round(dt/1000*sr):2048));
+    last=M.push(b.subarray(b.length-m),now);
+    show(last,now);
+    if(now-tHist>100){tHist=now;if(isFinite(last.db)){hist.push(Math.max(LO-5,Math.min(HI+5,last.db)));if(hist.length>HIST)hist.shift()}drawHist()}
+  };
+  const mode=m=>{on=!!m;if(on){tLast=0;tHist=0;hist=[];if(M)M.reset();labels();ref=Math.round((last&&isFinite(last.db)?last.db:94)*2)/2}};
+  const setOpt=(k,v)=>{S[k]=v;save();if(M)M.set(k==='w'?'weighting':'time',v);if(k==='w'){hist=[];}labels()};
+  $('#tnSplW').onclick=e=>{const b=e.target.closest('button');if(b&&b.dataset.w!==S.w)setOpt('w',b.dataset.w)};
+  $('#tnSplTm').onclick=e=>{const b=e.target.closest('button');if(b&&b.dataset.t!==S.t)setOpt('t',b.dataset.t)};
+  $('#tnSplRs').onclick=()=>{if(M)M.reset();hist=[]};
+  /* calibrate: enter what a reference meter reads; the offset moves so the meter shows exactly that now */
+  const refDraw=()=>{$('#tnSplRef').textContent=ref.toFixed(1)};
+  const open=o=>{$('#tnSplSh').hidden=!o;$('#tnSplBg').hidden=!o;if(o){ref=Math.round((last&&isFinite(last.db)?last.db:94)*2)/2;refDraw()}};
+  $('#tnSplCb').onclick=()=>open(true);$('#tnSplX').onclick=$('#tnSplBg').onclick=()=>open(false);
+  $('#tnSplDn').onclick=()=>{ref=Math.max(30,ref-0.5);refDraw()};$('#tnSplUp').onclick=()=>{ref=Math.min(130,ref+0.5);refDraw()};
+  $('#tnSplSet').onclick=()=>{
+    if(!last||!isFinite(last.db)){if(typeof note==='function')note('Let the meter read a steady sound first.');return}
+    S.offset=Math.max(61,Math.min(179,S.offset+(ref-last.db)));S.cal=true;save();if(M)M.set('offset',S.offset);if(M)M.reset();hist=[];labels();open(false);
+    if(typeof note==='function')note('Calibrated: the meter now reads '+ref.toFixed(1)+' dB');
+  };
+  $('#tnSplDef').onclick=()=>{S.offset=ET.DEFAULT_OFFSET;S.cal=false;save();if(M){M.set('offset',S.offset);M.reset()}hist=[];labels();open(false)};
+  labels();
+  if($('#tune').dataset.mode==='spl')mode(true);
+  return {frame,mode,state:S,last:()=>last};
 })();
 /* ===== src/app/99-init.js ===== */
 initAuth();

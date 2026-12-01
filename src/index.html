@@ -23,7 +23,7 @@
 
 <section id="tune" class="v">
   <div class="hd"><h1><span class="wm"><span>Evo<i>Tune</i></span><small class="by">Evolution Digital Studio</small></span></h1><button class="ic" id="tnLib" type="button" aria-label="Settings">☰</button></div>
-  <div id="tnModes" role="tablist" aria-label="Mode"><button id="tnAuto" class="auto on" type="button" aria-pressed="true">Auto</button><button data-m="chromatic" class="on" type="button">Chromatic</button><button data-m="vocal" type="button">Vocal</button><button data-m="guitar" type="button">Guitar</button><button data-m="bass" type="button">Bass</button><button data-m="drum" type="button">Drum</button><button data-m="rta" type="button">RTA</button><button data-m="chord" type="button">Chord</button></div>
+  <div id="tnModes" role="tablist" aria-label="Mode"><button id="tnAuto" class="auto on" type="button" aria-pressed="true">Auto</button><button data-m="chromatic" class="on" type="button">Chromatic</button><button data-m="vocal" type="button">Vocal</button><button data-m="guitar" type="button">Guitar</button><button data-m="bass" type="button">Bass</button><button data-m="drum" type="button">Drum</button><button data-m="rta" type="button">RTA</button><button data-m="spl" type="button">dB</button><button data-m="chord" type="button">Chord</button></div>
   <div id="tnBody">
     <div id="tnKitPick">
       <div id="tnKitImg"><img src="img/drum-kit.webp" alt="Drum kit" width="786" height="556" draggable="false">
@@ -47,6 +47,16 @@
       <div class="dSeg" id="tnRtaSeg" role="group" aria-label="Number of bands"><button data-n="28" type="button">28</button><button data-n="48" type="button">48</button><button data-n="60" type="button">60</button></div>
       <div class="dBtns2"><button id="tnRtaFz" class="pill alt" type="button" aria-pressed="false">Freeze</button><button id="tnRtaRs" class="pill alt" type="button">Reset peaks</button></div>
       <div id="tnRtaHint">The phone microphone is not calibrated. Use it to compare, and to find the frequency that sticks out.</div>
+    </div>
+    <div id="tnSpl">
+      <div id="tnSplTop"><b id="tnSplDb">–</b><span id="tnSplU">dB(A)</span></div>
+      <div id="tnSplSub"><span id="tnSplT">Fast</span><span id="tnSplCal">Not calibrated</span></div>
+      <div id="tnSplBar" aria-hidden="true"><i></i><u></u></div>
+      <canvas id="tnSplCv" aria-hidden="true"></canvas>
+      <div id="tnSplStats"><div><small>Leq</small><b id="tnSplLeq">–</b></div><div><small>Max</small><b id="tnSplMax">–</b></div><div><small>Min</small><b id="tnSplMin">–</b></div><div><small>Peak</small><b id="tnSplPk">–</b></div></div>
+      <div id="tnSplWarn" role="status"></div>
+      <div class="dBtns2"><div class="dSeg" id="tnSplW" role="group" aria-label="Weighting"><button data-w="A" type="button">A</button><button data-w="C" type="button">C</button><button data-w="Z" type="button">Z</button></div><div class="dSeg" id="tnSplTm" role="group" aria-label="Response"><button data-t="F" type="button">Fast</button><button data-t="S" type="button">Slow</button></div></div>
+      <div class="dBtns2"><button id="tnSplRs" class="pill alt" type="button">Reset</button><button id="tnSplCb" class="pill alt" type="button" aria-haspopup="dialog">Calibrate</button></div>
     </div>
     <div id="tnNote" aria-live="polite"><b id="tnName">–</b><sup id="tnOct"></sup></div>
     <div id="tnConf" aria-label="Confidence"></div>
@@ -115,6 +125,15 @@
     <div id="tnPrL"></div>
     <div class="prNote">Starting points from published tuning charts. The size sets the note; head and depth change the character. Hit a drum at the sound you call Medium and press Mark as Medium to fit these numbers to your own drum.</div>
     <button id="tnPrX" class="pill alt" type="button">Done</button>
+  </div>
+  <div id="tnSplBg" class="shBg" hidden></div>
+  <div id="tnSplSh" class="sh" role="dialog" aria-label="Calibrate the level meter" hidden>
+    <h3>Calibrate</h3>
+    <div class="prNote">Hold a reference sound level meter next to the phone (or play a 94 dB calibrator tone), then enter what that meter reads. Use the same weighting on both. Phone microphones differ, so this is what makes the number mean something.</div>
+    <div class="splCb"><button id="tnSplDn" type="button" aria-label="Lower">−</button><b id="tnSplRef">94.0</b><button id="tnSplUp" type="button" aria-label="Higher">+</button></div>
+    <button id="tnSplSet" class="pill" type="button">Set reading to this</button>
+    <button id="tnSplDef" class="pill alt" type="button">Back to the default</button>
+    <button id="tnSplX" class="pill alt" type="button">Done</button>
   </div>
   <div id="tnKBg" class="shBg" hidden></div>
   <div id="tnK" class="sh" role="dialog" aria-label="Key" hidden>

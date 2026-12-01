@@ -9,7 +9,7 @@ const EvoTuneEmbed=(()=>{window.__EMBED_HOST=true;
   const mount=(o={})=>{
     if(ready)return;ready=true;
     const sec=document.getElementById('tune');if(!sec)throw new Error('EvoTuneEmbed: the page needs <section id="tune" class="v">');
-    const modes=(o.modes&&o.modes.length?o.modes:['chromatic']).filter(m=>['chromatic','vocal','guitar','bass','chord','drum','rta'].includes(m));
+    const modes=(o.modes&&o.modes.length?o.modes:['chromatic']).filter(m=>['chromatic','vocal','guitar','bass','chord','drum','rta','spl'].includes(m));
     sec.innerHTML=__TUNE_HTML__;
     const title=sec.querySelector('.hd h1');title.textContent='';const t=document.createElement('span');t.textContent=o.title||'Tuner';title.append(t);
     __tuneInit();
@@ -24,6 +24,7 @@ const EvoTuneEmbed=(()=>{window.__EMBED_HOST=true;
     if(!modes.includes('drum'))rm(['tnKitPick','tnDrumTop','tnDEq','tnDrumTg','tnLugs','tnKitBg','tnKitSh','tnKit','tnPrBg','tnPrSh']);
     if(!modes.some(m=>m==='guitar'||m==='bass'))rm(['tnStr','tnStrHint','tnTu','tnTuBg','tnPre','tnGtrSnd']);
     if(!modes.includes('rta'))rm(['tnRta']);
+    if(!modes.includes('spl'))rm(['tnSpl','tnSplBg','tnSplSh']);
     if(!modes.includes('chord'))rm(['tnChord','tnChHold','tnKeyRst']);
     if(!modes.includes('vocal'))rm(['tnDo','tnPiano','tnK','tnKBg','tnW','tnWBg','tnS','tnSBg','tnQ','tnQBg']);
     sec.dataset.only=modes.join(',');

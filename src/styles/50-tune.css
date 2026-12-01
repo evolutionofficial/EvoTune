@@ -283,3 +283,26 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
 #tnRtaFz,#tnRtaRs{background:var(--card);color:var(--fg);border:1px solid var(--ln)}
 #tnRtaFz.on{background:var(--acc);color:var(--bg);border-color:var(--acc)}
 #tnRtaHint{font-size:12px;color:var(--mut);text-align:center;max-width:34ch;line-height:1.4}
+
+/* dB SPL mode */
+#tnSpl{display:none;flex-direction:column;align-items:center;gap:10px;width:100%;max-width:440px}
+#tune[data-mode=spl] #tnSpl{display:flex}
+#tune[data-mode=spl] #tnBody>:not(#tnSpl):not(#tnMsg){display:none!important}
+#tnSplTop{display:flex;align-items:baseline;gap:8px}
+#tnSplDb{font-size:min(26vw,104px,13dvh);line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.02em;color:var(--fg);transition:color .2s}
+#tnSplU{font-size:20px;color:var(--mut)}
+#tnSplSub{display:flex;gap:12px;font-size:12px;color:var(--mut);letter-spacing:.04em}
+#tnSplCal.on{color:#7ddc8a}
+#tnSplBar{position:relative;width:min(94vw,420px);height:14px;border-radius:7px;background:linear-gradient(90deg,#7ddc8a 0%,#7ddc8a 40%,#ffc83d 55%,#ff9a2e 70%,#ff5a4d 100%);opacity:.9;overflow:hidden}
+#tnSplBar i{position:absolute;top:0;bottom:0;right:0;left:0;background:rgba(20,16,12,.82);transform-origin:right;transform:scaleX(1)}
+#tnSplBar u{position:absolute;top:0;bottom:0;width:2px;background:var(--fg);text-decoration:none;left:0}
+#tnSplCv{width:min(94vw,420px);height:92px;display:block;border-radius:10px;background:rgba(240,160,75,.06)}
+#tnSplStats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:min(94vw,420px)}
+#tnSplStats div{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 4px;border-radius:12px;border:1px solid var(--ln);background:var(--card)}
+#tnSplStats small{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
+#tnSplStats b{font-size:18px;font-variant-numeric:tabular-nums}
+#tnSplWarn{min-height:1.3em;font-size:13px;color:#ff9a8a;text-align:center}
+#tnSplRs,#tnSplCb,#tnSplDef{background:var(--card);color:var(--fg);border:1px solid var(--ln)}
+.splCb{display:flex;align-items:center;justify-content:center;gap:16px}
+.splCb button{width:56px;height:48px;border-radius:12px;border:1px solid var(--ln);background:var(--bg);color:var(--fg);font:700 24px/1 inherit}
+.splCb b{min-width:3.6em;text-align:center;font-size:30px;font-variant-numeric:tabular-nums}
