@@ -21,3 +21,7 @@ npx wrangler dev     # http://localhost:8787
 Hasil build (`www/`) ikut di-commit; deploy otomatis dari branch `main` (Worker `evotune`).
 
 Struktur dan aturan: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Drum mode
+
+Pick Snare, Tom 1, Tom 2, Floor or Kick, hit the drum, and EvoTune reads the note the head rings at (src/core/drum.js: hit tracker + lowest strong spectral peak inside each drum's range) and compares it with the drummer's own target note. Targets are set by tapping the piano, stepping up/down, or "Use last hit", and are saved per drum and head inside named kits on the device. The Lugs view measures lug by lug and shows how even the head is.

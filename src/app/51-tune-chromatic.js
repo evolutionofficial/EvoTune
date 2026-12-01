@@ -8,10 +8,11 @@
   const litBars=(c,op)=>{const k=Math.round((Math.max(-50,Math.min(50,c))+50)/100*(BARS-1));bars.forEach((e,i)=>{const d=Math.abs(i-k);e.className=op==null?'':d===0?'on':d===1?'l1':d===2?'l2':''});$('#tnMeter .bars').style.opacity=op==null?1:op};
   const setNeedle=(c,op)=>{const n=$('#tnNeedle');n.style.setProperty('--c',c);n.style.setProperty('--col',needleCol(c));n.style.opacity=op;$('#tnMeter').style.setProperty('--col',needleCol(c));litBars(c,op)};
   const idleMeter=()=>{$('#tnNeedle').style.opacity='.35';litBars(0,null)};
+  window.__tuneMeter={set:setNeedle,idle:idleMeter};                      /* Drum mode (54-tune-drum.js) draws on the same meter */
   $('#tnMeter').addEventListener('click',()=>{PREF.meter=PREF.meter==='bars'?'needle':'bars';prefSave();applyMeter();if(typeof settingsRender==='function'&&$('#settings').classList.contains('on'))settingsRender()});
   /* vocal looks at the newest 2048 samples only (about 43 ms): quicker for fast singing; clarity is more forgiving */
   const MODE={chromatic:{minHz:40,maxHz:1500,clarity:0.6,refine:true},vocal:{minHz:65,maxHz:1100,clarity:0.5,win:2048},
-    chord:{},
+    chord:{},drum:{},
     guitar:{minHz:45,maxHz:700,clarity:0.7,refine:true},bass:{minHz:28,maxHz:400,clarity:0.65,refine:true}};   /* guitar/bass: window comes from the lowest string */
   const VT=ET.createVocalTracker({autoLock:false});   /* follows the voice all the time */
   let lastShown=null,lastShownAt=0;
@@ -68,6 +69,7 @@
     if(window.__chartOn)return;                       /* the chart is playing a chord: the mic would only hear that */
     const now=performance.now(),lv=ET.rms(b.subarray(b.length-2048)),g=gate();
     if(mode==='chord'){chordFrame(now,b,lv>g);return}
+    if(mode==='drum'){if(autoOn)setAuto(false);if(window.TuneDrum)window.TuneDrum.frame(now,b,TuneMic.sampleRate);return}   /* hits, not steady notes: Drum has its own listener */
     let r=null;
     if(lv>g){const M=MODE[mode],w=M.win||(mode==='chromatic'?4096:TuneStr.window());r=ET.detectPitch(w<b.length?b.subarray(b.length-w):b,TuneMic.sampleRate,M);if(r&&r.clarity<M.clarity)r=null}
     learn(lv,!!r);
@@ -247,7 +249,7 @@
   const setMode=(m,fromAuto)=>{
     if(m!=='vocal'&&window.__chartStop)window.__chartStop();
     if(m===mode)return;mode=m;VT.release();lastShown=null;sShown=null;sHist=[];SMS.reset();SMC.reset();if(m==='chord'){CA.resetChord();chHeld=false;$('#tnChHold').classList.remove('on');$('#tnChHold').textContent='Hold'}if(m==='guitar'||m==='bass')TuneStr.setMode(m);hist=[];view(null);vocalView(null);
-    $('#tune').dataset.mode=m;
+    $('#tune').dataset.mode=m;if(window.TuneDrum)window.TuneDrum.mode(m==='drum');
     document.querySelectorAll('#tnModes button[data-m]').forEach(x=>{const on=x.dataset.m===m;x.classList.toggle('on',on);x.setAttribute('aria-selected',on)});
     if(!fromAuto)try{localStorage.setItem('evotune.mode',m)}catch(e){}
   };

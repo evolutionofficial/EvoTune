@@ -1,0 +1,166 @@
+/* EvoTune: Drum mode. Pick a drum (Snare, Tom 1, Tom 2, Floor, Kick), hit it, and the tuner reads the note the head rings at and shows how far
+   that is from the drummer's own target note for that drum. Every drummer likes different notes, so the target is theirs to choose:
+   tap a piano key, step it up or down, or press "Use last hit" after the drum sounds right. Targets are kept per drum and per head
+   (top / bottom) inside a named kit, and kits are saved on this device. The Lugs view measures lug by lug and shows how even the head is.
+   Detection (hit tracker + peak finder) is src/core/drum.js; this file is the screen. */
+window.TuneDrum=(()=>{
+  const $=s=>document.querySelector(s),KEY='evotune.drum',D=ET.DRUMS,TOL=10;      /* in tune = within 10 cents of the target */
+  const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const S={drum:'snare',head:'top',view:'tune',free:false,kit:'My kit',kits:{}};
+  try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j&&typeof j==='object')Object.assign(S,j)}catch(e){}
+  const fix=()=>{
+    if(!D.some(d=>d.id===S.drum))S.drum='snare';
+    if(S.head!=='bottom')S.head='top';
+    if(S.view!=='lugs')S.view='tune';
+    S.free=!!S.free;
+    if(!S.kits||typeof S.kits!=='object'||Array.isArray(S.kits))S.kits={};
+    for(const n of Object.keys(S.kits)){const k=S.kits[n];if(!k||typeof k!=='object')delete S.kits[n];else{if(!k.t||typeof k.t!=='object')k.t={};if(!k.l||typeof k.l!=='object')k.l={}}}
+    if(!Object.keys(S.kits).length)S.kits['My kit']={t:{},l:{}};
+    if(!S.kits[S.kit])S.kit=Object.keys(S.kits)[0];
+  };fix();
+  const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+  const dr=()=>D.find(d=>d.id===S.drum),kit=()=>S.kits[S.kit],tk=()=>S.drum+'.'+S.head;
+  const target=()=>{const v=kit().t[tk()];return typeof v==='number'&&isFinite(v)?v:dr().def};
+  const lugN=()=>{const v=kit().l[tk()];return v>=4&&v<=12?v:dr().lugs};
+  const a4=()=>+$('#tnRef').value||440;
+  const SPf=()=>window.__tuneSP?window.__tuneSP():{mode:'sharp'};
+  const nm=m=>{const r=Math.round(m);return ET.noteName(((r%12)+12)%12,SPf())+(Math.floor(r/12)-1)};
+  const sg=c=>(c>0?'+':c<0?'−':'')+Math.abs(c);                           /* signed, with a real minus sign */
+  const tLabel=m=>{const c=Math.round((m-Math.round(m))*100);return nm(m)+(c?' '+sg(c)+'¢':'')};
+  const msg=t=>{const e=$('#tnMsg');if(e.textContent!==t)e.textContent=t};
+  let on=false,tracker=null,last=null,hist=[];
+  const LG={};                                                              /* lug measurements this session, per drum + head */
+  const lg=()=>LG[tk()]||(LG[tk()]={f:[],cur:0});
+
+  /* ---------- drum chips, head and view switches ---------- */
+  const drawTop=()=>{
+    $('#tnDrums').innerHTML=D.map(d=>'<button type="button" role="tab" data-d="'+d.id+'" aria-selected="'+(d.id===S.drum)+'" class="'+(d.id===S.drum?'on':'')+'">'+d.name+'</button>').join('');
+    document.querySelectorAll('#tnHead button').forEach(b=>b.classList.toggle('on',b.dataset.h===S.head));
+    document.querySelectorAll('#tnView button').forEach(b=>b.classList.toggle('on',b.dataset.v===S.view));
+    $('#tune').dataset.view=S.view;
+  };
+  /* ---------- piano: tap a key to choose the target ---------- */
+  let pianoFor='';
+  const WH=[0,2,4,5,7,9,11];
+  const buildPiano=()=>{
+    const [p0,p1]=dr().piano;let nw=0;for(let m=p0;m<=p1;m++)if(WH.includes(m%12))nw++;
+    let wi=0,h='';
+    for(let m=p0;m<=p1;m++){
+      if(WH.includes(m%12)){h+='<button type="button" class="w" data-m="'+m+'" aria-label="'+nm(m)+'">'+(m%12===0?'C'+(Math.floor(m/12)-1):'')+'</button>';wi++}
+      else h+='<button type="button" class="b" data-m="'+m+'" aria-label="'+nm(m)+'" style="left:'+(wi/nw*100).toFixed(3)+'%;width:'+(0.62/nw*100).toFixed(3)+'%"></button>';
+    }
+    $('#tnDPiano').innerHTML=h;pianoFor=S.drum;
+  };
+  const markPiano=()=>{
+    if(pianoFor!==S.drum)buildPiano();
+    const t=Math.round(target()),dm=last?Math.round(last.midi):null;
+    document.querySelectorAll('#tnDPiano button').forEach(b=>{const m=+b.dataset.m;b.classList.toggle('tg',!S.free&&m===t);b.classList.toggle('dt',m===dm)});
+  };
+  const drawTarget=()=>{
+    const t=target();
+    $('#tnTgN').textContent=S.free?'Free':tLabel(t);
+    $('#tnTgH').textContent=S.free?'any note':ET.midiToFreq(t,a4()).toFixed(1)+' Hz';
+    $('#tnFree').classList.toggle('on',S.free);$('#tnFree').setAttribute('aria-pressed',S.free);
+    $('#tnKit').textContent=S.kit;
+    markPiano();
+  };
+  const setTarget=m=>{kit().t[tk()]=Math.max(12,Math.min(96,Math.round(m*100)/100));S.free=false;save();redraw()};
+
+  /* ---------- tune view: the last hit against the target ---------- */
+  const showTune=()=>{
+    const t=$('#tune');
+    if(!last){const M=window.__tuneMeter;$('#tnName').textContent='–';$('#tnOct').textContent='';$('#tnHz').textContent='';$('#tnCents').textContent='';if(M)M.idle();t.classList.remove('ok');$('#tnDHist').textContent='';$('#tnDPk').textContent='';return}
+    const n=ET.nearestNote(last.f,a4(),SPf()),dev=S.free?n.cents:(last.midi-target())*100,c=Math.max(-50,Math.min(50,dev)),r=Math.round(dev);
+    $('#tnName').textContent=n.name;$('#tnOct').textContent=n.octave;$('#tnHz').textContent=last.f.toFixed(1)+' Hz';
+    if(window.__tuneMeter)window.__tuneMeter.set(c,1);
+    $('#tnCents').textContent=Math.abs(dev)>=100?sg(Math.round(dev/10)/10)+' semitones':sg(r)+' cents';
+    const ok=!S.free&&Math.abs(dev)<=TOL;t.classList.toggle('ok',ok);
+    msg(S.free?'Free mode: showing the nearest note':ok?'In tune':Math.abs(dev)<=30?(dev<0?'Close. Tighten a little.':'Close. Loosen a little.'):(dev<0?'Too low. Tighten the head.':'Too high. Loosen the head.'));
+    $('#tnDHist').textContent=hist.length?'Last hits: '+hist.map(x=>sg(x)).join('  '):'';
+    $('#tnDPk').textContent=last.peaks.length>1?'Peaks heard: '+last.peaks.map(p=>Math.round(p.freq)+' Hz').join(' · ')+' (the lowest strong one is the note)':'';
+  };
+
+  /* ---------- lugs view: lug by lug, how even is the head ---------- */
+  const lugDraw=()=>{
+    const L=lg(),N=lugN();L.f.length=Math.min(L.f.length,N);if(L.cur>=N)L.cur=0;
+    const ms=L.f.map(f=>f?ET.freqToMidi(f,a4()):null),meas=ms.filter(x=>x!=null),avg=meas.length?meas.reduce((a,b)=>a+b,0)/meas.length:0;
+    let h='<u class="mid"></u>';
+    for(let i=0;i<N;i++){
+      const v=ms[i]!=null?(ms[i]-avg)*100:null,hh=v==null?3:Math.min(58,Math.max(3,Math.abs(v)*1.5)),col=v==null?'var(--ln)':Math.abs(v)<=8?'#7ddc8a':Math.abs(v)<=20?'#ffc83d':'#ff5a4d';
+      h+='<button type="button" class="lgc'+(i===L.cur?' cur':'')+'" data-i="'+i+'" aria-label="Lug '+(i+1)+(v==null?', not measured':', '+sg(Math.round(v))+' cents from the average')+'"><i style="top:'+(v==null||v<0?60:60-hh)+'px;height:'+hh+'px;background:'+col+'"></i><b>'+(i+1)+'</b></button>';
+    }
+    $('#tnLgBars').innerHTML=h;$('#tnLgN').textContent=N;
+    $('#tnLgHint').textContent='Hit near lug '+(L.cur+1);
+    let s='';
+    if(meas.length>=2){const sp=(Math.max(...meas)-Math.min(...meas))*100;s='Spread '+Math.round(sp)+' cents'+(meas.length===N?(sp<=15?' · even':' · adjust the red and yellow lugs'):'')}
+    else s='Hit each lug in turn. Bars show how far each is from the average.';
+    if(meas.length&&!S.free)s+='\nAverage '+nm(avg)+', '+sg(Math.round((avg-target())*100))+' cents from the target';
+    $('#tnLgSum').textContent=s;
+    msg('');
+  };
+  const lugHit=()=>{const L=lg(),N=lugN();L.f[L.cur]=last.f;L.cur=(L.cur+1)%N;lugDraw()};
+
+  const redraw=()=>{drawTop();drawTarget();if(S.view==='lugs')lugDraw();else showTune()};
+
+  /* ---------- hits ---------- */
+  const frame=(now,b,sr)=>{
+    if(!on)return;
+    if(!tracker){tracker=ET.createHitTracker({waitMs:dr().wait})}
+    const ev=tracker.push(b,sr,now);
+    if(!ev)return;
+    const r=ET.analyzeHit(ev.x,sr,dr());
+    if(!r){msg('No clear note. Hit it once and let it ring.');return}
+    const midi=ET.freqToMidi(r.freq,a4());
+    last={f:r.freq,midi,peaks:r.peaks};
+    hist.unshift(Math.round((midi-(S.free?Math.round(midi):target()))*100));hist=hist.slice(0,5);
+    if(S.view==='lugs'){lugHit()}else showTune();
+    markPiano();
+  };
+  const resetRun=()=>{tracker=null;last=null;hist=[]};
+  const mode=m=>{
+    on=!!m;if(!on){$('#tune').classList.remove('ok');return}
+    resetRun();redraw();msg('Hit the drum');
+  };
+
+  /* ---------- controls ---------- */
+  $('#tnDrums').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.d===S.drum)return;S.drum=b.dataset.d;save();resetRun();redraw();msg('Hit the '+dr().name.toLowerCase())};
+  $('#tnHead').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.h===S.head)return;S.head=b.dataset.h;save();resetRun();redraw();msg('Hit the '+S.head+' head')};
+  $('#tnView').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.v===S.view)return;S.view=b.dataset.v;save();redraw();if(S.view==='tune'&&!last)msg('Hit the drum')};
+  $('#tnTgDn').onclick=()=>setTarget(Math.round(target())-1);
+  $('#tnTgUp').onclick=()=>setTarget(Math.round(target())+1);
+  $('#tnTgSet').onclick=()=>{if(!last){if(typeof note==='function')note('Hit the drum first, then press Use last hit.');return}setTarget(last.midi)};
+  $('#tnFree').onclick=()=>{S.free=!S.free;save();redraw()};
+  $('#tnDPiano').onclick=e=>{const b=e.target.closest('button');if(b)setTarget(+b.dataset.m)};
+  $('#tnLgBars').onclick=e=>{const b=e.target.closest('.lgc');if(!b)return;lg().cur=+b.dataset.i;lugDraw()};
+  $('#tnLgRst').onclick=()=>{delete LG[tk()];lugDraw()};
+  const lugStep=d=>{kit().l[tk()]=Math.max(4,Math.min(12,lugN()+d));save();lugDraw()};
+  $('#tnLgDn').onclick=()=>lugStep(-1);$('#tnLgUp').onclick=()=>lugStep(1);
+
+  /* ---------- kits ---------- */
+  let askDel=-1,askT=0;
+  const kitDraw=()=>{
+    const ns=Object.keys(S.kits);
+    $('#tnKitL').innerHTML=ns.map((n,i)=>'<div class="kRow"><button type="button" class="kN'+(n===S.kit?' on':'')+'" data-i="'+i+'">'+esc(n)+'<small>'+(n===S.kit?'in use':'tap to use')+'</small></button>'+(ns.length>1?'<button type="button" class="kD" data-d="'+i+'" aria-label="Delete '+esc(n)+'">'+(askDel===i?'Delete?':'✕')+'</button>':'')+'</div>').join('');
+  };
+  const kitOpen=o=>{$('#tnKitSh').hidden=!o;$('#tnKitBg').hidden=!o;if(o){askDel=-1;kitDraw()}};
+  $('#tnKit').onclick=()=>kitOpen(true);$('#tnKitX').onclick=$('#tnKitBg').onclick=()=>kitOpen(false);
+  $('#tnKitL').onclick=e=>{
+    const ns=Object.keys(S.kits),u=e.target.closest('.kN'),x=e.target.closest('.kD');
+    if(u){S.kit=ns[+u.dataset.i];save();for(const k in LG)delete LG[k];redraw();kitDraw();return}
+    if(x){const i=+x.dataset.d;
+      if(askDel!==i){askDel=i;clearTimeout(askT);askT=setTimeout(()=>{askDel=-1;kitDraw()},3000);kitDraw();return}     /* second tap confirms */
+      const gone=ns[i];delete S.kits[gone];if(S.kit===gone)S.kit=Object.keys(S.kits)[0];askDel=-1;save();redraw();kitDraw()}
+  };
+  const addKit=()=>{
+    let n=$('#tnKitIn').value.trim().replace(/\s+/g,' ').slice(0,24);if(!n)n='Kit '+(Object.keys(S.kits).length+1);
+    const base=n;let k=2;while(S.kits[n])n=base+' '+k++;
+    S.kits[n]={t:Object.assign({},kit().t),l:Object.assign({},kit().l)};S.kit=n;save();$('#tnKitIn').value='';
+    redraw();kitDraw();if(typeof note==='function')note('Saved the kit "'+n+'"');
+  };
+  $('#tnKitAdd').onclick=addKit;$('#tnKitIn').addEventListener('keydown',e=>{if(e.key==='Enter')addKit()});
+
+  drawTop();drawTarget();
+  const api={frame,mode,state:S,target,analyze:()=>last};
+  if($('#tune').dataset.mode==='drum')mode(true);                          /* the saved mode may already be Drum */
+  return api;
+})();

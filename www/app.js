@@ -588,7 +588,105 @@ function rankDo(hist) {
 
 return {addNote,estimateDo,scalePcs,analyzeDo};
 })();
-const ET=Object.assign({},__m_fft,__m_notes,__m_pitch,__m_vocal,__m_tunings,__m_source,__m_smooth,__m_chord,__m_scale);
+const __m_drum=(()=>{
+const { fft } = __m_fft;
+// Drum tuning maths. Pure functions, no browser APIs (same rule as the rest of src/core).
+//
+// A drum is not a string: the hit starts with a noisy stick click, the head then rings for 100-400 ms at its lowest
+// mode (the "note" a drummer tunes to), and the pitch is only readable in that window. So the tuner works in two parts:
+//   createHitTracker  - notices a hit (a sudden rise in level), waits for the click to pass, then hands over the ringing part
+//   analyzeHit        - finds the head's note in that part: the lowest strong spectral peak inside the drum's own range
+// Each drum has its own search range, so the sub-rumble of a kick, the stick click and the overtones of a snare are ignored.
+
+// Search range (Hz) and a typical starting note per drum. piano = the keys shown for choosing a target (MIDI numbers, C to C).
+// wait = how long after the hit to listen (ms): low drums need a longer slice to tell the note from the modes above it. lugs = typical lug count. The drummer's own targets are saved by the app; `def` is only where a new kit starts.
+const DRUMS = [
+  { id: 'snare', name: 'Snare', lo: 120, hi: 540, def: 69, wait: 150, lugs: 10, piano: [48, 72] },
+  { id: 'tom1', name: 'Tom 1', lo: 85, hi: 340, def: 57, wait: 170, lugs: 6, piano: [48, 72] },
+  { id: 'tom2', name: 'Tom 2', lo: 70, hi: 270, def: 53, wait: 190, lugs: 8, piano: [36, 60] },
+  { id: 'floor', name: 'Floor', lo: 50, hi: 215, def: 48, wait: 230, lugs: 8, piano: [36, 60] },
+  { id: 'kick', name: 'Kick', lo: 32, hi: 135, def: 31, wait: 260, lugs: 8, piano: [24, 48] },
+];
+
+// x: the ringing part of one hit (Float32Array), sr: sample rate, range: { lo, hi } in Hz.
+// -> { freq, snr, rel, peaks: [{ freq, rel }] } or null when no clear pitch is in it.
+// Rule: Hann window, zero-padded FFT, peaks that are the highest in their neighbourhood, then the LOWEST peak that is at least
+// 35 % as strong as the strongest one. The lowest mode is the head's note; the louder modes above it (about 1.6x, 2.1x ...)
+// are not harmonic and would read as a wrong note. The peak is placed with a parabola through the log magnitudes (a fraction of a bin).
+function analyzeHit(x, sr, range) {
+  const n = x.length;
+  if (n < 1500) return null;
+  let N = 32768; while (N < n * 4) N <<= 1;
+  const re = new Float64Array(N), im = new Float64Array(N);
+  let mean = 0; for (let i = 0; i < n; i++) mean += x[i]; mean /= n;
+  for (let i = 0; i < n; i++) re[i] = (x[i] - mean) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1)));
+  fft(re, im, false);
+  const binHz = sr / N, k0 = Math.max(4, Math.floor(range.lo / binHz)), k1 = Math.min(N / 2 - 4, Math.ceil(range.hi / binHz));
+  if (k1 <= k0 + 8) return null;
+  const kr = Math.min(N / 2 - 4, Math.ceil(range.hi * 2.5 / binHz));      // background level: the median over the range AND well above it (a narrow range is mostly peak)
+  const mag = new Float64Array(kr + 3);
+  for (let k = 0; k < mag.length; k++) mag[k] = Math.hypot(re[k], im[k]);
+  const sorted = Float64Array.from(mag.subarray(k0, kr + 1)).sort(), med = sorted[sorted.length >> 1] || 1e-12;
+  const hw = Math.max(3, Math.round(N / n * 1.2));            // a peak must be the highest within about half a main lobe
+  const peaks = [];
+  for (let k = k0; k <= k1; k++) {
+    const m = mag[k];
+    if (!(m > mag[k - 1] && m >= mag[k + 1])) continue;
+    let top = true;
+    for (let j = Math.max(1, k - hw); j <= Math.min(mag.length - 1, k + hw); j++) if (mag[j] > m) { top = false; break; }
+    if (top) peaks.push({ k, m });
+  }
+  if (!peaks.length) return null;
+  const mx = Math.max(...peaks.map((p) => p.m)), snr = mx / med;
+  if (snr < 6) return null;                                   // nothing stands out from the background: not a drum note
+  const pick = peaks.find((p) => p.m >= 0.35 * mx);
+  const a = Math.log(mag[pick.k - 1] + 1e-30), b = Math.log(mag[pick.k] + 1e-30), c = Math.log(mag[pick.k + 1] + 1e-30), d = a - 2 * b + c;
+  const delta = d < 0 ? Math.max(-1, Math.min(1, 0.5 * (a - c) / d)) : 0;
+  const at = (k) => k * binHz;
+  const list = peaks.slice().sort((p, q) => q.m - p.m).slice(0, 4).sort((p, q) => p.k - q.k).map((p) => ({ freq: at(p.k), rel: p.m / mx }));
+  return { freq: at(pick.k + delta), snr, rel: pick.m / mx, peaks: list };
+}
+
+const rmsRange = (b, i, j) => { let s = 0; i = Math.max(0, i); for (let k = i; k < j; k++) s += b[k] * b[k]; return j > i ? Math.sqrt(s / (j - i)) : 0; };
+
+// Watches the newest samples every frame (buf = the microphone's latest block, newest sample last).
+// push(buf, sr, nowMs) -> null, or { level, x } once per hit, a little after it: x is the ringing part to give to analyzeHit.
+// A hit = the level of the newest 256 samples is clearly above the room noise AND at least riseRatio times what it was ~21 ms before,
+// so a steady hum, a loud room or a decaying tail never triggers it. After a hit it waits waitMs (the click passes, the head rings),
+// then cuts the window from just after the attack to the newest sample. deadMs is a short pause after the answer.
+function createHitTracker(opts = {}) {
+  const o = Object.assign({ waitMs: 160, skipMs: 18, deadMs: 80, minLevel: 0.006, floorMul: 5, riseRatio: 3 }, opts);
+  let state = 'idle', floor = 0.001, tHit = 0, tDone = -1e9, peak = 0;
+  return {
+    reset() { state = 'idle'; tDone = -1e9; },
+    get floor() { return floor; },
+    push(buf, sr, now) {
+      const n = buf.length, W = 256, cur = rmsRange(buf, n - W, n);
+      if (state === 'idle') {
+        floor += cur < floor ? (cur - floor) * 0.3 : (Math.min(cur, floor * 1.5 + 1e-4) - floor) * 0.01;
+        if (now - tDone < o.deadMs) return null;
+        const old = rmsRange(buf, n - W - 1024, n - 1024);
+        if (cur > Math.max(o.minLevel, floor * o.floorMul) && cur > old * o.riseRatio) { state = 'wait'; tHit = now; peak = cur; }
+        return null;
+      }
+      peak = Math.max(peak, cur);
+      if (now - tHit < o.waitMs) return null;
+      state = 'idle'; tDone = now;
+      // find the attack: the first 64-sample block, around where the hit was noticed, that is at least a quarter as loud as the loudest one there
+      const approx = n - Math.round((now - tHit) / 1000 * sr), from = Math.max(0, approx - 2000), to = Math.min(n - 64, approx + 1500);
+      let mxE = 0; const env = [];
+      for (let i = from; i <= to; i += 64) { const e = rmsRange(buf, i, i + 64); env.push(e); if (e > mxE) mxE = e; }
+      let onset = from; for (let j = 0; j < env.length; j++) if (env[j] >= 0.25 * mxE) { onset = from + j * 64; break; }
+      const start = onset + Math.round(o.skipMs / 1000 * sr);
+      if (n - start < 3000) return null;
+      return { level: peak, x: Float32Array.from(buf.subarray(start, n)) };
+    },
+  };
+}
+
+return {DRUMS,analyzeHit,createHitTracker};
+})();
+const ET=Object.assign({},__m_fft,__m_notes,__m_pitch,__m_vocal,__m_tunings,__m_source,__m_smooth,__m_chord,__m_scale,__m_drum);
 /* ===== src/lib/evomic.js ===== */
 /* EvoMic: one dependable microphone for every Evo app.
    Plain script, no dependencies: copy this single file into any app (it defines the global `EvoMic`).
@@ -743,7 +841,7 @@ const EvoMic=(function(){
 })();
 /* ===== src/app/01-core.js ===== */
 /* EvoTune shell: tiny helpers, preferences, theme, views, toast. (The tuner itself lives in 5x-tune-*.js.) */
-const APP_VER='4',APP_REL='0.5'; /* APP_VER = build (cache) number; APP_REL = the version people see */
+const APP_VER='4',APP_REL='0.6'; /* APP_VER = build (cache) number; APP_REL = the version people see */
 const $=s=>document.querySelector(s);
 const E=(t,c,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!=null)e.textContent=h;return e};
 const PREF=(()=>{const o={theme:'dark',lang:'en',meter:'needle'};try{Object.assign(o,JSON.parse(localStorage.getItem('evotune.prefs')||'{}'))}catch(e){}return o})();
@@ -879,8 +977,9 @@ $('#acX').onclick=()=>show('settings');
 /* ===== src/app/50-tune-audio.js ===== */
 /* EvoTune: microphone input, through EvoMic (src/lib/evomic.js), which keeps the microphone alive on its own.
    Raw signal on purpose (the library's default): echo cancellation, noise suppression and auto gain distort pitch and level.
+   A 16384-sample block (about 0.35 s) is kept so that Drum mode can see a whole hit; the other modes only look at its newest samples.
    The screen stays on while the tuner listens, because a locked screen kills the microphone on phones. */
-const TuneMic=EvoMic.create({wakeLock:true,fftSize:8192});
+const TuneMic=EvoMic.create({wakeLock:true,fftSize:16384});
 /* ===== src/app/50-tune-strings.js ===== */
 /* EvoTune: guitar and bass tuning data + the tuning sheet (presets and per-string semitone edits).
    The chosen preset and any custom edits are saved on this device, separately for guitar and bass. */
@@ -944,10 +1043,11 @@ const TuneStr=(()=>{
   const litBars=(c,op)=>{const k=Math.round((Math.max(-50,Math.min(50,c))+50)/100*(BARS-1));bars.forEach((e,i)=>{const d=Math.abs(i-k);e.className=op==null?'':d===0?'on':d===1?'l1':d===2?'l2':''});$('#tnMeter .bars').style.opacity=op==null?1:op};
   const setNeedle=(c,op)=>{const n=$('#tnNeedle');n.style.setProperty('--c',c);n.style.setProperty('--col',needleCol(c));n.style.opacity=op;$('#tnMeter').style.setProperty('--col',needleCol(c));litBars(c,op)};
   const idleMeter=()=>{$('#tnNeedle').style.opacity='.35';litBars(0,null)};
+  window.__tuneMeter={set:setNeedle,idle:idleMeter};                      /* Drum mode (54-tune-drum.js) draws on the same meter */
   $('#tnMeter').addEventListener('click',()=>{PREF.meter=PREF.meter==='bars'?'needle':'bars';prefSave();applyMeter();if(typeof settingsRender==='function'&&$('#settings').classList.contains('on'))settingsRender()});
   /* vocal looks at the newest 2048 samples only (about 43 ms): quicker for fast singing; clarity is more forgiving */
   const MODE={chromatic:{minHz:40,maxHz:1500,clarity:0.6,refine:true},vocal:{minHz:65,maxHz:1100,clarity:0.5,win:2048},
-    chord:{},
+    chord:{},drum:{},
     guitar:{minHz:45,maxHz:700,clarity:0.7,refine:true},bass:{minHz:28,maxHz:400,clarity:0.65,refine:true}};   /* guitar/bass: window comes from the lowest string */
   const VT=ET.createVocalTracker({autoLock:false});   /* follows the voice all the time */
   let lastShown=null,lastShownAt=0;
@@ -1004,6 +1104,7 @@ const TuneStr=(()=>{
     if(window.__chartOn)return;                       /* the chart is playing a chord: the mic would only hear that */
     const now=performance.now(),lv=ET.rms(b.subarray(b.length-2048)),g=gate();
     if(mode==='chord'){chordFrame(now,b,lv>g);return}
+    if(mode==='drum'){if(autoOn)setAuto(false);if(window.TuneDrum)window.TuneDrum.frame(now,b,TuneMic.sampleRate);return}   /* hits, not steady notes: Drum has its own listener */
     let r=null;
     if(lv>g){const M=MODE[mode],w=M.win||(mode==='chromatic'?4096:TuneStr.window());r=ET.detectPitch(w<b.length?b.subarray(b.length-w):b,TuneMic.sampleRate,M);if(r&&r.clarity<M.clarity)r=null}
     learn(lv,!!r);
@@ -1183,7 +1284,7 @@ const TuneStr=(()=>{
   const setMode=(m,fromAuto)=>{
     if(m!=='vocal'&&window.__chartStop)window.__chartStop();
     if(m===mode)return;mode=m;VT.release();lastShown=null;sShown=null;sHist=[];SMS.reset();SMC.reset();if(m==='chord'){CA.resetChord();chHeld=false;$('#tnChHold').classList.remove('on');$('#tnChHold').textContent='Hold'}if(m==='guitar'||m==='bass')TuneStr.setMode(m);hist=[];view(null);vocalView(null);
-    $('#tune').dataset.mode=m;
+    $('#tune').dataset.mode=m;if(window.TuneDrum)window.TuneDrum.mode(m==='drum');
     document.querySelectorAll('#tnModes button[data-m]').forEach(x=>{const on=x.dataset.m===m;x.classList.toggle('on',on);x.setAttribute('aria-selected',on)});
     if(!fromAuto)try{localStorage.setItem('evotune.mode',m)}catch(e){}
   };
@@ -1448,6 +1549,173 @@ const TuneStr=(()=>{
     if(m==='guitar')bank(BANK[kind]).catch(()=>{});else if(m==='bass')bank(BANK.bass).catch(()=>{})}).observe($('#tune'),{attributes:true,attributeFilter:['data-mode']});
   if(lastMode==='guitar')bank(BANK[kind]).catch(()=>{});else if(lastMode==='bass')bank(BANK.bass).catch(()=>{});
   window.__pluck=pluck;
+})();
+/* ===== src/app/54-tune-drum.js ===== */
+/* EvoTune: Drum mode. Pick a drum (Snare, Tom 1, Tom 2, Floor, Kick), hit it, and the tuner reads the note the head rings at and shows how far
+   that is from the drummer's own target note for that drum. Every drummer likes different notes, so the target is theirs to choose:
+   tap a piano key, step it up or down, or press "Use last hit" after the drum sounds right. Targets are kept per drum and per head
+   (top / bottom) inside a named kit, and kits are saved on this device. The Lugs view measures lug by lug and shows how even the head is.
+   Detection (hit tracker + peak finder) is src/core/drum.js; this file is the screen. */
+window.TuneDrum=(()=>{
+  const $=s=>document.querySelector(s),KEY='evotune.drum',D=ET.DRUMS,TOL=10;      /* in tune = within 10 cents of the target */
+  const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const S={drum:'snare',head:'top',view:'tune',free:false,kit:'My kit',kits:{}};
+  try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j&&typeof j==='object')Object.assign(S,j)}catch(e){}
+  const fix=()=>{
+    if(!D.some(d=>d.id===S.drum))S.drum='snare';
+    if(S.head!=='bottom')S.head='top';
+    if(S.view!=='lugs')S.view='tune';
+    S.free=!!S.free;
+    if(!S.kits||typeof S.kits!=='object'||Array.isArray(S.kits))S.kits={};
+    for(const n of Object.keys(S.kits)){const k=S.kits[n];if(!k||typeof k!=='object')delete S.kits[n];else{if(!k.t||typeof k.t!=='object')k.t={};if(!k.l||typeof k.l!=='object')k.l={}}}
+    if(!Object.keys(S.kits).length)S.kits['My kit']={t:{},l:{}};
+    if(!S.kits[S.kit])S.kit=Object.keys(S.kits)[0];
+  };fix();
+  const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+  const dr=()=>D.find(d=>d.id===S.drum),kit=()=>S.kits[S.kit],tk=()=>S.drum+'.'+S.head;
+  const target=()=>{const v=kit().t[tk()];return typeof v==='number'&&isFinite(v)?v:dr().def};
+  const lugN=()=>{const v=kit().l[tk()];return v>=4&&v<=12?v:dr().lugs};
+  const a4=()=>+$('#tnRef').value||440;
+  const SPf=()=>window.__tuneSP?window.__tuneSP():{mode:'sharp'};
+  const nm=m=>{const r=Math.round(m);return ET.noteName(((r%12)+12)%12,SPf())+(Math.floor(r/12)-1)};
+  const sg=c=>(c>0?'+':c<0?'−':'')+Math.abs(c);                           /* signed, with a real minus sign */
+  const tLabel=m=>{const c=Math.round((m-Math.round(m))*100);return nm(m)+(c?' '+sg(c)+'¢':'')};
+  const msg=t=>{const e=$('#tnMsg');if(e.textContent!==t)e.textContent=t};
+  let on=false,tracker=null,last=null,hist=[];
+  const LG={};                                                              /* lug measurements this session, per drum + head */
+  const lg=()=>LG[tk()]||(LG[tk()]={f:[],cur:0});
+
+  /* ---------- drum chips, head and view switches ---------- */
+  const drawTop=()=>{
+    $('#tnDrums').innerHTML=D.map(d=>'<button type="button" role="tab" data-d="'+d.id+'" aria-selected="'+(d.id===S.drum)+'" class="'+(d.id===S.drum?'on':'')+'">'+d.name+'</button>').join('');
+    document.querySelectorAll('#tnHead button').forEach(b=>b.classList.toggle('on',b.dataset.h===S.head));
+    document.querySelectorAll('#tnView button').forEach(b=>b.classList.toggle('on',b.dataset.v===S.view));
+    $('#tune').dataset.view=S.view;
+  };
+  /* ---------- piano: tap a key to choose the target ---------- */
+  let pianoFor='';
+  const WH=[0,2,4,5,7,9,11];
+  const buildPiano=()=>{
+    const [p0,p1]=dr().piano;let nw=0;for(let m=p0;m<=p1;m++)if(WH.includes(m%12))nw++;
+    let wi=0,h='';
+    for(let m=p0;m<=p1;m++){
+      if(WH.includes(m%12)){h+='<button type="button" class="w" data-m="'+m+'" aria-label="'+nm(m)+'">'+(m%12===0?'C'+(Math.floor(m/12)-1):'')+'</button>';wi++}
+      else h+='<button type="button" class="b" data-m="'+m+'" aria-label="'+nm(m)+'" style="left:'+(wi/nw*100).toFixed(3)+'%;width:'+(0.62/nw*100).toFixed(3)+'%"></button>';
+    }
+    $('#tnDPiano').innerHTML=h;pianoFor=S.drum;
+  };
+  const markPiano=()=>{
+    if(pianoFor!==S.drum)buildPiano();
+    const t=Math.round(target()),dm=last?Math.round(last.midi):null;
+    document.querySelectorAll('#tnDPiano button').forEach(b=>{const m=+b.dataset.m;b.classList.toggle('tg',!S.free&&m===t);b.classList.toggle('dt',m===dm)});
+  };
+  const drawTarget=()=>{
+    const t=target();
+    $('#tnTgN').textContent=S.free?'Free':tLabel(t);
+    $('#tnTgH').textContent=S.free?'any note':ET.midiToFreq(t,a4()).toFixed(1)+' Hz';
+    $('#tnFree').classList.toggle('on',S.free);$('#tnFree').setAttribute('aria-pressed',S.free);
+    $('#tnKit').textContent=S.kit;
+    markPiano();
+  };
+  const setTarget=m=>{kit().t[tk()]=Math.max(12,Math.min(96,Math.round(m*100)/100));S.free=false;save();redraw()};
+
+  /* ---------- tune view: the last hit against the target ---------- */
+  const showTune=()=>{
+    const t=$('#tune');
+    if(!last){const M=window.__tuneMeter;$('#tnName').textContent='–';$('#tnOct').textContent='';$('#tnHz').textContent='';$('#tnCents').textContent='';if(M)M.idle();t.classList.remove('ok');$('#tnDHist').textContent='';$('#tnDPk').textContent='';return}
+    const n=ET.nearestNote(last.f,a4(),SPf()),dev=S.free?n.cents:(last.midi-target())*100,c=Math.max(-50,Math.min(50,dev)),r=Math.round(dev);
+    $('#tnName').textContent=n.name;$('#tnOct').textContent=n.octave;$('#tnHz').textContent=last.f.toFixed(1)+' Hz';
+    if(window.__tuneMeter)window.__tuneMeter.set(c,1);
+    $('#tnCents').textContent=Math.abs(dev)>=100?sg(Math.round(dev/10)/10)+' semitones':sg(r)+' cents';
+    const ok=!S.free&&Math.abs(dev)<=TOL;t.classList.toggle('ok',ok);
+    msg(S.free?'Free mode: showing the nearest note':ok?'In tune':Math.abs(dev)<=30?(dev<0?'Close. Tighten a little.':'Close. Loosen a little.'):(dev<0?'Too low. Tighten the head.':'Too high. Loosen the head.'));
+    $('#tnDHist').textContent=hist.length?'Last hits: '+hist.map(x=>sg(x)).join('  '):'';
+    $('#tnDPk').textContent=last.peaks.length>1?'Peaks heard: '+last.peaks.map(p=>Math.round(p.freq)+' Hz').join(' · ')+' (the lowest strong one is the note)':'';
+  };
+
+  /* ---------- lugs view: lug by lug, how even is the head ---------- */
+  const lugDraw=()=>{
+    const L=lg(),N=lugN();L.f.length=Math.min(L.f.length,N);if(L.cur>=N)L.cur=0;
+    const ms=L.f.map(f=>f?ET.freqToMidi(f,a4()):null),meas=ms.filter(x=>x!=null),avg=meas.length?meas.reduce((a,b)=>a+b,0)/meas.length:0;
+    let h='<u class="mid"></u>';
+    for(let i=0;i<N;i++){
+      const v=ms[i]!=null?(ms[i]-avg)*100:null,hh=v==null?3:Math.min(58,Math.max(3,Math.abs(v)*1.5)),col=v==null?'var(--ln)':Math.abs(v)<=8?'#7ddc8a':Math.abs(v)<=20?'#ffc83d':'#ff5a4d';
+      h+='<button type="button" class="lgc'+(i===L.cur?' cur':'')+'" data-i="'+i+'" aria-label="Lug '+(i+1)+(v==null?', not measured':', '+sg(Math.round(v))+' cents from the average')+'"><i style="top:'+(v==null||v<0?60:60-hh)+'px;height:'+hh+'px;background:'+col+'"></i><b>'+(i+1)+'</b></button>';
+    }
+    $('#tnLgBars').innerHTML=h;$('#tnLgN').textContent=N;
+    $('#tnLgHint').textContent='Hit near lug '+(L.cur+1);
+    let s='';
+    if(meas.length>=2){const sp=(Math.max(...meas)-Math.min(...meas))*100;s='Spread '+Math.round(sp)+' cents'+(meas.length===N?(sp<=15?' · even':' · adjust the red and yellow lugs'):'')}
+    else s='Hit each lug in turn. Bars show how far each is from the average.';
+    if(meas.length&&!S.free)s+='\nAverage '+nm(avg)+', '+sg(Math.round((avg-target())*100))+' cents from the target';
+    $('#tnLgSum').textContent=s;
+    msg('');
+  };
+  const lugHit=()=>{const L=lg(),N=lugN();L.f[L.cur]=last.f;L.cur=(L.cur+1)%N;lugDraw()};
+
+  const redraw=()=>{drawTop();drawTarget();if(S.view==='lugs')lugDraw();else showTune()};
+
+  /* ---------- hits ---------- */
+  const frame=(now,b,sr)=>{
+    if(!on)return;
+    if(!tracker){tracker=ET.createHitTracker({waitMs:dr().wait})}
+    const ev=tracker.push(b,sr,now);
+    if(!ev)return;
+    const r=ET.analyzeHit(ev.x,sr,dr());
+    if(!r){msg('No clear note. Hit it once and let it ring.');return}
+    const midi=ET.freqToMidi(r.freq,a4());
+    last={f:r.freq,midi,peaks:r.peaks};
+    hist.unshift(Math.round((midi-(S.free?Math.round(midi):target()))*100));hist=hist.slice(0,5);
+    if(S.view==='lugs'){lugHit()}else showTune();
+    markPiano();
+  };
+  const resetRun=()=>{tracker=null;last=null;hist=[]};
+  const mode=m=>{
+    on=!!m;if(!on){$('#tune').classList.remove('ok');return}
+    resetRun();redraw();msg('Hit the drum');
+  };
+
+  /* ---------- controls ---------- */
+  $('#tnDrums').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.d===S.drum)return;S.drum=b.dataset.d;save();resetRun();redraw();msg('Hit the '+dr().name.toLowerCase())};
+  $('#tnHead').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.h===S.head)return;S.head=b.dataset.h;save();resetRun();redraw();msg('Hit the '+S.head+' head')};
+  $('#tnView').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.v===S.view)return;S.view=b.dataset.v;save();redraw();if(S.view==='tune'&&!last)msg('Hit the drum')};
+  $('#tnTgDn').onclick=()=>setTarget(Math.round(target())-1);
+  $('#tnTgUp').onclick=()=>setTarget(Math.round(target())+1);
+  $('#tnTgSet').onclick=()=>{if(!last){if(typeof note==='function')note('Hit the drum first, then press Use last hit.');return}setTarget(last.midi)};
+  $('#tnFree').onclick=()=>{S.free=!S.free;save();redraw()};
+  $('#tnDPiano').onclick=e=>{const b=e.target.closest('button');if(b)setTarget(+b.dataset.m)};
+  $('#tnLgBars').onclick=e=>{const b=e.target.closest('.lgc');if(!b)return;lg().cur=+b.dataset.i;lugDraw()};
+  $('#tnLgRst').onclick=()=>{delete LG[tk()];lugDraw()};
+  const lugStep=d=>{kit().l[tk()]=Math.max(4,Math.min(12,lugN()+d));save();lugDraw()};
+  $('#tnLgDn').onclick=()=>lugStep(-1);$('#tnLgUp').onclick=()=>lugStep(1);
+
+  /* ---------- kits ---------- */
+  let askDel=-1,askT=0;
+  const kitDraw=()=>{
+    const ns=Object.keys(S.kits);
+    $('#tnKitL').innerHTML=ns.map((n,i)=>'<div class="kRow"><button type="button" class="kN'+(n===S.kit?' on':'')+'" data-i="'+i+'">'+esc(n)+'<small>'+(n===S.kit?'in use':'tap to use')+'</small></button>'+(ns.length>1?'<button type="button" class="kD" data-d="'+i+'" aria-label="Delete '+esc(n)+'">'+(askDel===i?'Delete?':'✕')+'</button>':'')+'</div>').join('');
+  };
+  const kitOpen=o=>{$('#tnKitSh').hidden=!o;$('#tnKitBg').hidden=!o;if(o){askDel=-1;kitDraw()}};
+  $('#tnKit').onclick=()=>kitOpen(true);$('#tnKitX').onclick=$('#tnKitBg').onclick=()=>kitOpen(false);
+  $('#tnKitL').onclick=e=>{
+    const ns=Object.keys(S.kits),u=e.target.closest('.kN'),x=e.target.closest('.kD');
+    if(u){S.kit=ns[+u.dataset.i];save();for(const k in LG)delete LG[k];redraw();kitDraw();return}
+    if(x){const i=+x.dataset.d;
+      if(askDel!==i){askDel=i;clearTimeout(askT);askT=setTimeout(()=>{askDel=-1;kitDraw()},3000);kitDraw();return}     /* second tap confirms */
+      const gone=ns[i];delete S.kits[gone];if(S.kit===gone)S.kit=Object.keys(S.kits)[0];askDel=-1;save();redraw();kitDraw()}
+  };
+  const addKit=()=>{
+    let n=$('#tnKitIn').value.trim().replace(/\s+/g,' ').slice(0,24);if(!n)n='Kit '+(Object.keys(S.kits).length+1);
+    const base=n;let k=2;while(S.kits[n])n=base+' '+k++;
+    S.kits[n]={t:Object.assign({},kit().t),l:Object.assign({},kit().l)};S.kit=n;save();$('#tnKitIn').value='';
+    redraw();kitDraw();if(typeof note==='function')note('Saved the kit "'+n+'"');
+  };
+  $('#tnKitAdd').onclick=addKit;$('#tnKitIn').addEventListener('keydown',e=>{if(e.key==='Enter')addKit()});
+
+  drawTop();drawTarget();
+  const api={frame,mode,state:S,target,analyze:()=>last};
+  if($('#tune').dataset.mode==='drum')mode(true);                          /* the saved mode may already be Drum */
+  return api;
 })();
 /* ===== src/app/99-init.js ===== */
 initAuth();
