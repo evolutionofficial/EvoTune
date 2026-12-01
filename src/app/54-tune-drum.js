@@ -56,16 +56,16 @@ window.TuneDrum=(()=>{
     $('#tnTgH').textContent=S.free?'any note':ET.midiToFreq(t,a4()).toFixed(1)+' Hz';
     $('#tnFree').classList.toggle('on',S.free);$('#tnFree').setAttribute('aria-pressed',S.free);
     $('#tnKit').textContent=S.kit;
+    eqMarks();
   };
   const setTarget=m=>{kit().t[tk()]=Math.max(12,Math.min(96,Math.round(m*100)/100));S.free=false;save();redraw()};
 
   /* ---------- tune view: the last hit against the target ---------- */
   const showTune=()=>{
     const t=$('#tune');
-    if(!last){const M=window.__tuneMeter;$('#tnName').textContent='–';$('#tnOct').textContent='';$('#tnHz').textContent='';$('#tnCents').textContent='';if(M)M.idle();t.classList.remove('ok');$('#tnDHist').textContent='';$('#tnDPk').textContent='';return}
-    const n=ET.nearestNote(last.f,a4(),SPf()),dev=S.free?n.cents:(last.midi-target())*100,c=Math.max(-50,Math.min(50,dev)),r=Math.round(dev);
+    if(!last){$('#tnName').textContent='–';$('#tnOct').textContent='';$('#tnHz').textContent='';$('#tnCents').textContent='';t.classList.remove('ok');$('#tnDHist').textContent='';$('#tnDPk').textContent='';return}
+    const n=ET.nearestNote(last.f,a4(),SPf()),dev=S.free?n.cents:(last.midi-target())*100,r=Math.round(dev);
     $('#tnName').textContent=n.name;$('#tnOct').textContent=n.octave;$('#tnHz').textContent=last.f.toFixed(1)+' Hz';
-    if(window.__tuneMeter)window.__tuneMeter.set(c,1);
     $('#tnCents').textContent=Math.abs(dev)>=100?sg(Math.round(dev/10)/10)+' semitones':sg(r)+' cents';
     const ok=!S.free&&Math.abs(dev)<=TOL;t.classList.toggle('ok',ok);
     msg(S.free?'Free mode: showing the nearest note':ok?'In tune':Math.abs(dev)<=30?(dev<0?'Close. Tighten a little.':'Close. Loosen a little.'):(dev<0?'Too low. Tighten the head.':'Too high. Loosen the head.'));
@@ -95,9 +95,41 @@ window.TuneDrum=(()=>{
 
   const redraw=()=>{drawTop();drawTarget();if(screen==='drum'){if(S.view==='lugs')lugDraw();else showTune()}};
 
+  /* ---------- 12-band live meter (log-spaced over the drum's range), with the target and the last hit marked ---------- */
+  const NB=12,eqBox=$('#tnDEq'),hann=(()=>{const n=8192,w=new Float64Array(n);for(let i=0;i<n;i++)w[i]=0.5-0.5*Math.cos(2*Math.PI*i/(n-1));return w})();
+  eqBox.querySelector('.eqb').innerHTML='<b><i></i></b>'.repeat(NB);
+  const eqB=[...eqBox.querySelectorAll('.eqb b')],eqI=eqB.map(b=>b.firstChild),eqV=new Float64Array(NB),FR=new Float64Array(16384),FI=new Float64Array(16384);
+  let eqT=0;
+  const bandOf=f=>{const d=dr();if(f<d.lo||f>d.hi)return -1;return Math.min(NB-1,Math.floor(Math.log(f/d.lo)/Math.log(d.hi/d.lo)*NB))};
+  const xOf=f=>Math.max(0,Math.min(100,Math.log(f/dr().lo)/Math.log(dr().hi/dr().lo)*100));
+  const eqMarks=()=>{
+    const d=dr(),tl=eqBox.querySelector('.tl'),hl=eqBox.querySelector('.hl'),tf=ET.midiToFreq(target(),a4());
+    $('#tnEqLo').textContent=Math.round(d.lo)+' Hz';$('#tnEqHi').textContent=Math.round(d.hi)+' Hz';
+    const tin=!S.free&&tf>=d.lo&&tf<=d.hi;
+    tl.style.display=tin?'block':'none';tl.style.left=tin?xOf(tf)+'%':0;$('#tnEqTg').textContent=tin?nm(target()):'';$('#tnEqTg').style.left=tin?xOf(tf)+'%':0;
+    const lin=last&&last.f>=d.lo&&last.f<=d.hi;hl.style.display=lin?'block':'none';if(lin)hl.style.left=xOf(last.f)+'%';
+    const tb=tin?bandOf(tf):-1,hb=lin?bandOf(last.f):-1;
+    eqB.forEach((b,i)=>{b.classList.toggle('tg',i===tb);b.classList.toggle('hit',i===hb)});
+  };
+  const eqFrame=(now,b,sr)=>{
+    if(now-eqT<32)return;eqT=now;
+    const n=8192,off=b.length-n,d=dr();
+    for(let i=0;i<n;i++)FR[i]=b[off+i]*hann[i];FR.fill(0,n);FI.fill(0);
+    ET.fft(FR,FI,false);
+    const hz=sr/16384,k0=Math.max(1,Math.floor(d.lo/hz)),k1=Math.min(8190,Math.ceil(d.hi/hz)),ratio=Math.log(d.hi/d.lo);
+    const lv=new Float64Array(NB);
+    for(let k=k0;k<=k1;k++){const j=Math.min(NB-1,Math.floor(Math.log(k*hz/d.lo)/ratio*NB));if(j<0)continue;const m=Math.hypot(FR[k],FI[k]);if(m>lv[j])lv[j]=m}
+    for(let j=0;j<NB;j++){
+      const db=20*Math.log10(lv[j]/(n/4)+1e-9),v=Math.max(0,Math.min(1,(db+85)/65));       /* -85 dBFS (room) .. -20 dBFS (loud hit) */
+      eqV[j]=v>eqV[j]?v:Math.max(v,eqV[j]-0.045);                                          /* instant rise, smooth fall */
+      eqI[j].style.height=Math.max(2,eqV[j]*100).toFixed(1)+'%';
+    }
+  };
+
   /* ---------- hits ---------- */
   const frame=(now,b,sr)=>{
     if(!on||screen!=='drum')return;
+    if(S.view==='tune')eqFrame(now,b,sr);
     if(!tracker){tracker=ET.createHitTracker({waitMs:dr().wait})}
     const ev=tracker.push(b,sr,now);
     if(!ev)return;
@@ -106,10 +138,10 @@ window.TuneDrum=(()=>{
     const midi=ET.freqToMidi(r.freq,a4());
     last={f:r.freq,midi,peaks:r.peaks};
     hist.unshift(Math.round((midi-(S.free?Math.round(midi):target()))*100));hist=hist.slice(0,5);
-    fillHit();
+    fillHit();eqMarks();
     if(S.view==='lugs'){lugHit()}else showTune();
   };
-  const resetRun=()=>{tracker=null;last=null;hist=[];fillOff()};
+  const resetRun=()=>{tracker=null;last=null;hist=[];fillOff();eqV.fill(0);eqMarks()};
   const mode=m=>{
     on=!!m;if(!on){$('#tune').classList.remove('ok');return}
     screen='pick';resetRun();redraw();msg('');
