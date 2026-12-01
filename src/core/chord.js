@@ -2,7 +2,7 @@
 // 1. spectrumChroma: FFT -> spectral peaks -> 12 pitch-class energies (a "chromagram")
 // 2. templates: every chord is a pitch-class profile that includes the harmonics of its notes, compared by cosine similarity
 // 3. createChordAnalyzer: smooths over time, picks the chord with hysteresis, suggests 7ths separately, and tracks the key
-// Honest limit: triads (major, minor, dim, aug, sus2, sus4) are reliable; 7ths and extensions out of a full mix are only suggestions.
+// Chord set: major, minor, dim, aug, dominant 7, major 7, minor 7 (nothing beyond a 7th).
 import { fft } from './fft.js';
 
 export const QUALITIES = [
@@ -10,14 +10,12 @@ export const QUALITIES = [
   { id: 'm', name: 'minor', iv: [0, 3, 7] },
   { id: 'dim', name: 'diminished', iv: [0, 3, 6] },
   { id: 'aug', name: 'augmented', iv: [0, 4, 8] },
-  { id: 'sus4', name: 'suspended 4th', iv: [0, 5, 7] },
-  { id: 'sus2', name: 'suspended 2nd', iv: [0, 2, 7] },
+  { id: '7', name: 'dominant 7', iv: [0, 4, 7, 10] },
+  { id: 'maj7', name: 'major 7', iv: [0, 4, 7, 11] },
+  { id: 'm7', name: 'minor 7', iv: [0, 3, 7, 10] },
 ];
-export const SEVENTHS = [
-  { id: '7', iv: [0, 4, 7, 10], base: '' },
-  { id: 'maj7', iv: [0, 4, 7, 11], base: '' },
-  { id: 'm7', iv: [0, 3, 7, 10], base: 'm' },
-];
+// A 7th chord contains its triad, so it only wins when the 7th note is really there (see SEVENTH_BONUS / the presence check).
+const SEVENTH = { '7': 10, 'maj7': 11, 'm7': 10 };
 
 const HARM = [1, 0.5, 0.33, 0.25, 0.2, 0.17];            // how strongly the first six harmonics of a note show up
 const HARM_PC = [0, 0, 7, 0, 4, 7];                       // pitch class each of them lands on (semitones above the note)
@@ -29,8 +27,6 @@ function profile(root, iv) {
 }
 const TEMPLATES = [];
 for (const q of QUALITIES) for (let r = 0; r < 12; r++) TEMPLATES.push({ root: r, q: q.id, p: profile(r, q.iv) });
-const SEV = [];
-for (const q of SEVENTHS) for (let r = 0; r < 12; r++) SEV.push({ root: r, q: q.id, base: q.base, p: profile(r, q.iv) });
 const cos = (a, b) => { let s = 0, na = 0; for (let i = 0; i < 12; i++) { s += a[i] * b[i]; na += a[i] * a[i]; } return na > 0 ? s / Math.sqrt(na) : 0; };   // b is unit length
 
 // Raw pitch-class energies of one buffer (length a power of two, ideally 8192 at 44-48 kHz) + its loudness.
@@ -81,9 +77,19 @@ export function createChordAnalyzer(opts = {}) {
     return state();
   }
 
+  // cosine similarity; a 7th chord must actually show its 7th note, a triad is mildly penalised when a 7th is clearly sounding
+  function score(t) {
+    let sc = cos(sm, t.p);
+    const sev = SEVENTH[t.q];
+    const tones = Math.max(sm[t.root], sm[(t.root + 7) % 12], sm[(t.root + (t.q === 'm7' ? 3 : 4)) % 12]) || 1e-9;
+    if (sev !== undefined) { const r = sm[(t.root + sev) % 12] / tones; sc -= r < 0.45 ? 0.1 * (1 - r / 0.45) : 0; }
+    else if (t.q === '' || t.q === 'm') { const r = Math.max(sm[(t.root + 10) % 12], sm[(t.root + 11) % 12]) / tones; sc -= r > 0.5 ? 0.06 * Math.min(1, (r - 0.5) / 0.3) : 0; }
+    return sc;
+  }
+
   function state() {
     if (!have) return { chord: null, confidence: 0, candidates: [], suggestion: null, keys: [], silent: true };
-    const scored = TEMPLATES.map((t) => ({ root: t.root, q: t.q, score: cos(sm, t.p) })).sort((a, b) => b.score - a.score);
+    const scored = TEMPLATES.map((t) => ({ root: t.root, q: t.q, score: score(t) })).sort((a, b) => b.score - a.score);
     const best = scored[0];
     // hysteresis: a different chord must beat the current one for 2 updates in a row
     const curNow = cur ? scored.find((s) => s.root === cur.root && s.q === cur.q) : null;
@@ -91,16 +97,12 @@ export function createChordAnalyzer(opts = {}) {
     else if (best.root === cur.root && best.q === cur.q) { pending = null; curScore = best.score; }
     else if (best.score - curNow.score > 0.04) {
       if (pending && pending.root === best.root && pending.q === best.q) pendN++; else { pending = { root: best.root, q: best.q }; pendN = 1; }
-      if (pendN >= 2) { cur = { root: best.root, q: best.q }; curScore = best.score; pending = null; }
+      if (pendN >= (best.root === cur.root ? 4 : 2)) { cur = { root: best.root, q: best.q }; curScore = best.score; pending = null; }
     } else { pending = null; curScore = curNow.score; }
     const curS = scored.find((s) => s.root === cur.root && s.q === cur.q);
-    const second = scored.find((s) => !(s.root === cur.root && s.q === cur.q));
+    const second = scored.find((s) => !(s.root === cur.root && s.q === cur.q) && !(s.root === cur.root && (SEVENTH[s.q] !== undefined || SEVENTH[cur.q] !== undefined)));
     const conf = Math.max(0, Math.min(1, (curS.score - 0.55) / 0.4)) * Math.min(1, 0.6 + (curS.score - second.score) * 6);
-    // 7th suggestion on the current root
-    let suggestion = null;
-    const triad = scored.find((s) => s.root === cur.root && s.q === cur.q).score;
-    const sevens = SEV.filter((t) => t.root === cur.root && t.base === cur.q).map((t) => ({ root: t.root, q: t.q, score: cos(sm, t.p) })).sort((a, b) => b.score - a.score);
-    if (sevens.length && sevens[0].score - triad > 0.005) suggestion = { root: sevens[0].root, q: sevens[0].q, confidence: Math.max(0.3, Math.min(0.9, 0.5 + (sevens[0].score - triad) * 10)) };
+    const suggestion = null;
     return { chord: cur, confidence: conf, candidates: scored.slice(0, 3), suggestion, keys: keys(), silent: quiet > 6 };
   }
 

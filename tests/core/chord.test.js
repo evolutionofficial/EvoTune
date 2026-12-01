@@ -23,8 +23,15 @@ describe('chord detection', () => {
   ];
   for (const [label, notes, expected] of cases) it(`${label} -> ${expected}`, () => { const s = listen(notes); expect(name(s.chord), JSON.stringify(s.candidates.map((c) => name(c) + c.score.toFixed(2)))).toBe(expected); });
   it('still right with more noise and a quiet signal', () => { const s = listen([45, 52, 57, 60, 64], { noise: 0.01, level: 0.04 }); expect(name(s.chord)).toBe('Am'); });
-  it('G7 is read as G with a 7 suggestion', () => { const s = listen([43, 47, 50, 53, 55, 59]); expect(name(s.chord)).toBe('G'); expect(s.suggestion && s.suggestion.q).toBe('7'); });
-  it('Dsus4 and Gsus2 share the same notes: either is shown, and the other is a candidate', () => { const s = listen([50, 57, 62, 67]); const top = s.candidates.slice(0, 2).map(name); expect(top).toContain('Dsus4'); expect(top).toContain('Gsus2'); });
+  const sevens = [
+    ['G7', [43, 47, 50, 53, 55, 59], 'G7'], ['Cmaj7', [48, 52, 55, 59, 64], 'Cmaj7'], ['Am7', [45, 52, 55, 60, 64], 'Am7'], ['D7', [50, 54, 57, 60, 62], 'D7'],
+    ['Fmaj7', [41, 52, 57, 60, 65], 'Fmaj7'], ['Em7', [40, 47, 50, 55, 59, 64], 'Em7'], ['E7', [40, 47, 50, 56, 59, 64], 'E7'], ['Bm7', [47, 54, 57, 62, 66], 'Bm7'],
+  ];
+  for (const [label, notes, expected] of sevens) it(`${label} -> ${expected}`, () => { const s = listen(notes); expect(name(s.chord), JSON.stringify(s.candidates.map((c) => name(c) + c.score.toFixed(2)))).toBe(expected); });
+  it('an augmented chord is symmetric: C, E and G# aug are the same notes, any of them is right', () => { expect(['Caug', 'Eaug', 'G#aug']).toContain(name(listen([48, 52, 56, 60, 64]).chord)); });
+  it('plain triads are not turned into 7ths (C, Am, G, D, E, Dm, F)', () => { for (const [n, e] of [[[48, 52, 55, 60, 64], 'C'], [[45, 52, 57, 60, 64], 'Am'], [[43, 47, 50, 55, 59, 67], 'G'], [[50, 57, 62, 66], 'D'], [[40, 47, 52, 56, 59, 64], 'E'], [[50, 57, 62, 65], 'Dm'], [[41, 53, 57, 60, 65], 'F']]) expect(name(listen(n).chord)).toBe(e); });
+  it('sevenths still right with noise', () => { for (let k = 0; k < 4; k++) { expect(name(listen([43, 47, 50, 53, 55, 59], { noise: 0.008, level: 0.05 }).chord)).toBe('G7'); expect(name(listen([45, 52, 55, 60, 64], { noise: 0.008, level: 0.05 }).chord)).toBe('Am7'); } });
+  it('confidence is high for a clear chord', () => { expect(listen([48, 52, 55, 60, 64]).confidence).toBeGreaterThan(0.85); expect(listen([48, 52, 55, 59, 64]).confidence).toBeGreaterThan(0.7); });
   it('silence gives no chord', () => { const a = createChordAnalyzer(); const s = a.push(new Float32Array(N), SR); expect(s.chord).toBeNull(); });
   it('a chord change needs two updates (no flicker) and then switches', () => {
     const a = createChordAnalyzer(); for (let i = 0; i < 10; i++) a.push(chord([48, 52, 55, 60, 64]), SR);
