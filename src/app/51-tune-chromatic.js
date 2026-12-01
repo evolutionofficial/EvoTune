@@ -1,6 +1,8 @@
 /* EvoTune: tuner screen (Chromatic, Vocal, Guitar and Bass modes). Detection maths lives in src/core (pitch.js, notes.js, vocal.js). */
 (()=>{
   const $=s=>document.querySelector(s);
+  const needleCol=c=>{const S=[[-50,[47,107,255]],[-33,[98,160,255]],[-16,[232,180,138]],[0,[255,154,46]],[14,[255,200,61]],[30,[255,106,46]],[50,[255,45,61]]];c=Math.max(-50,Math.min(50,c));for(let i=0;i<S.length-1;i++){const[a,ca]=S[i],[b,cb]=S[i+1];if(c>=a&&c<=b){const t=(c-a)/(b-a);return 'rgb('+ca.map((x,k)=>Math.round(x+(cb[k]-x)*t)).join(',')+')'}}return '#ff9a2e'};
+  const setNeedle=c=>{const n=$('#tnNeedle');n.style.setProperty('--c',c);n.style.setProperty('--col',needleCol(c));$('#tnMeter').style.setProperty('--col',needleCol(c))};
   /* vocal looks at the newest 2048 samples only (about 43 ms): quicker for fast singing; clarity is more forgiving */
   const MODE={chromatic:{minHz:40,maxHz:1500,clarity:0.6,refine:true},vocal:{minHz:65,maxHz:1100,clarity:0.5,win:2048},
     chord:{},
@@ -42,7 +44,7 @@
     $('#tnName').textContent=n.name;$('#tnOct').textContent=n.octave;
     $('#tnHz').textContent=f.toFixed(1)+' Hz';
     const c=Math.max(-50,Math.min(50,cents));
-    $('#tnNeedle').style.setProperty('--c',c);$('#tnNeedle').style.opacity='1';
+    setNeedle(c);$('#tnNeedle').style.opacity='1';
     $('#tnCents').textContent=(c>0?'+':'')+Math.round(c)+' cents';
     t.classList.toggle('ok',Math.abs(cents)<=3);
   };
@@ -146,7 +148,7 @@
     okState=okState?Math.abs(x.cents)<=4:Math.abs(x.cents)<=2;const inTune=okState;      /* in tune from 2 cents, stays until 4: no flicker at the edge */
     $('#tnName').textContent=ET.noteName(((m%12)+12)%12,SP);$('#tnOct').textContent=Math.floor(m/12)-1;
     $('#tnHz').textContent=x.f.toFixed(1)+' Hz';
-    $('#tnNeedle').style.setProperty('--c',c);$('#tnNeedle').style.opacity=held?'.3':'1';
+    setNeedle(c);$('#tnNeedle').style.opacity=held?'.3':'1';
     $('#tnCents').textContent=(rc>0?'+':'')+rc+' cents';
     t.classList.toggle('ok',inTune&&!held);
     TuneStr.draw(x.idx,inTune&&!held);
@@ -158,7 +160,7 @@
     $('#tnName').textContent=n.name;$('#tnOct').textContent=n.octave;
     $('#tnConf').textContent=st.confidence+'%';
     const c=Math.max(-50,Math.min(50,st.cents));
-    $('#tnNeedle').style.setProperty('--c',c);$('#tnNeedle').style.opacity='1';
+    setNeedle(c);$('#tnNeedle').style.opacity='1';
   };
   /* Auto: listen to what is being played and switch the mode by itself (voice -> Vocal, string -> Guitar or Bass).
      Only plucked-looking sounds count as strings; a held tone with no decay (organ, synth, whistling) is treated like a voice. */
