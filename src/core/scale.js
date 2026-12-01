@@ -35,3 +35,53 @@ export function estimateDo(hist) {
   let z = 0; for (const c of all) z += Math.exp((c.score - best) * 14);   // softmax over the 12 possible Do's
   return all.slice(0, 3).map((c) => ({ ...c, confidence: Math.exp((c.score - best) * 14) / z }));
 }
+
+// ---- Which Do's are possible? Plain scale logic first, the statistics only to rank what is left. ----
+const MAJOR = [0, 2, 4, 5, 7, 9, 11];
+export const scalePcs = (doPc) => MAJOR.map((x) => (doPc + x) % 12);
+
+// rounded: seconds each pitch class was sung (nearest semitone), hist: the same but shared between neighbouring semitones.
+// A note counts as "sung" once it was held a little (a passing note or a glitch does not decide the key).
+// Returns { sung: [pc], fits: [{doPc, confidence}], excluded: [{doPc, out: [pc]}], hints: [{pc, doPc}], approx }
+//   fits      Do's whose major scale contains every sung note, most likely first (a minor melody fits its relative major)
+//   excluded  every other Do, with the sung notes that are NOT in its scale (that is the reason it is ruled out)
+//   hints     notes you have not sung yet that would single out one Do ("sing F# and it can only be G")
+//   approx    true when no scale contains every note: the closest ones are listed instead
+export function analyzeDo(rounded, hist) {
+  let total = 0; for (const x of rounded) total += x;
+  const thr = Math.max(0.4, 0.06 * total);
+  const sung = []; for (let i = 0; i < 12; i++) if (rounded[i] >= thr) sung.push(i);
+  if (sung.length < 2) return { sung, fits: [], excluded: [], hints: [], approx: false };
+  const rank = new Map(); for (const c of rankDo(hist || rounded)) rank.set(c.doPc, c.score);
+  const rows = [];
+  for (let d = 0; d < 12; d++) {
+    const sc = new Set(scalePcs(d)), out = sung.filter((p) => !sc.has(p)).sort((a, b) => rounded[b] - rounded[a]);
+    let outW = 0; for (const p of out) outW += rounded[p];
+    rows.push({ doPc: d, out, outW, score: rank.get(d) ?? 0 });
+  }
+  let fit = rows.filter((r) => r.out.length === 0), approx = false;
+  if (!fit.length) { approx = true; const m = Math.min(...rows.map((r) => r.outW)); fit = rows.filter((r) => r.outW <= m + 1e-9); fit = fit.concat(rows.filter((r) => !fit.includes(r)).sort((a, b) => a.outW - b.outW).slice(0, Math.max(0, 3 - fit.length))); }
+  fit.sort((a, b) => b.score - a.score);
+  const best = fit[0].score; let z = 0; for (const r of fit) z += Math.exp((r.score - best) * 14);
+  const fits = fit.map((r) => ({ doPc: r.doPc, confidence: Math.exp((r.score - best) * 14) / z, out: r.out }));
+  const excluded = rows.filter((r) => !fit.includes(r)).sort((a, b) => a.outW - b.outW).map((r) => ({ doPc: r.doPc, out: r.out }));
+  const hints = [];
+  if (fits.length > 1 && fits.length <= 6) for (let p = 0; p < 12; p++) {
+    if (sung.includes(p)) continue;
+    const has = fits.filter((f) => scalePcs(f.doPc).includes(p));
+    if (has.length === 1) hints.push({ pc: p, doPc: has[0].doPc });
+  }
+  return { sung, fits, excluded, hints, approx };
+}
+
+function rankDo(hist) {
+  const byDo = new Map();
+  for (let t = 0; t < 12; t++) {
+    const maj = KK_MAJ.map((_, i) => KK_MAJ[(i - t + 12) % 12]), min = KK_MIN.map((_, i) => KK_MIN[(i - t + 12) % 12]);
+    for (const [mode, prof, doPc] of [['major', maj, t], ['minor', min, (t + 3) % 12]]) {
+      const score = pearson(hist, prof), cur = byDo.get(doPc);
+      if (!cur || score > cur.score) byDo.set(doPc, { doPc, mode, tonic: t, score });
+    }
+  }
+  return [...byDo.values()].sort((a, b) => b.score - a.score);
+}

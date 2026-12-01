@@ -536,7 +536,57 @@ function estimateDo(hist) {
   return all.slice(0, 3).map((c) => ({ ...c, confidence: Math.exp((c.score - best) * 14) / z }));
 }
 
-return {addNote,estimateDo};
+// ---- Which Do's are possible? Plain scale logic first, the statistics only to rank what is left. ----
+const MAJOR = [0, 2, 4, 5, 7, 9, 11];
+const scalePcs = (doPc) => MAJOR.map((x) => (doPc + x) % 12);
+
+// rounded: seconds each pitch class was sung (nearest semitone), hist: the same but shared between neighbouring semitones.
+// A note counts as "sung" once it was held a little (a passing note or a glitch does not decide the key).
+// Returns { sung: [pc], fits: [{doPc, confidence}], excluded: [{doPc, out: [pc]}], hints: [{pc, doPc}], approx }
+//   fits      Do's whose major scale contains every sung note, most likely first (a minor melody fits its relative major)
+//   excluded  every other Do, with the sung notes that are NOT in its scale (that is the reason it is ruled out)
+//   hints     notes you have not sung yet that would single out one Do ("sing F# and it can only be G")
+//   approx    true when no scale contains every note: the closest ones are listed instead
+function analyzeDo(rounded, hist) {
+  let total = 0; for (const x of rounded) total += x;
+  const thr = Math.max(0.4, 0.06 * total);
+  const sung = []; for (let i = 0; i < 12; i++) if (rounded[i] >= thr) sung.push(i);
+  if (sung.length < 2) return { sung, fits: [], excluded: [], hints: [], approx: false };
+  const rank = new Map(); for (const c of rankDo(hist || rounded)) rank.set(c.doPc, c.score);
+  const rows = [];
+  for (let d = 0; d < 12; d++) {
+    const sc = new Set(scalePcs(d)), out = sung.filter((p) => !sc.has(p)).sort((a, b) => rounded[b] - rounded[a]);
+    let outW = 0; for (const p of out) outW += rounded[p];
+    rows.push({ doPc: d, out, outW, score: rank.get(d) ?? 0 });
+  }
+  let fit = rows.filter((r) => r.out.length === 0), approx = false;
+  if (!fit.length) { approx = true; const m = Math.min(...rows.map((r) => r.outW)); fit = rows.filter((r) => r.outW <= m + 1e-9); fit = fit.concat(rows.filter((r) => !fit.includes(r)).sort((a, b) => a.outW - b.outW).slice(0, Math.max(0, 3 - fit.length))); }
+  fit.sort((a, b) => b.score - a.score);
+  const best = fit[0].score; let z = 0; for (const r of fit) z += Math.exp((r.score - best) * 14);
+  const fits = fit.map((r) => ({ doPc: r.doPc, confidence: Math.exp((r.score - best) * 14) / z, out: r.out }));
+  const excluded = rows.filter((r) => !fit.includes(r)).sort((a, b) => a.outW - b.outW).map((r) => ({ doPc: r.doPc, out: r.out }));
+  const hints = [];
+  if (fits.length > 1 && fits.length <= 6) for (let p = 0; p < 12; p++) {
+    if (sung.includes(p)) continue;
+    const has = fits.filter((f) => scalePcs(f.doPc).includes(p));
+    if (has.length === 1) hints.push({ pc: p, doPc: has[0].doPc });
+  }
+  return { sung, fits, excluded, hints, approx };
+}
+
+function rankDo(hist) {
+  const byDo = new Map();
+  for (let t = 0; t < 12; t++) {
+    const maj = KK_MAJ.map((_, i) => KK_MAJ[(i - t + 12) % 12]), min = KK_MIN.map((_, i) => KK_MIN[(i - t + 12) % 12]);
+    for (const [mode, prof, doPc] of [['major', maj, t], ['minor', min, (t + 3) % 12]]) {
+      const score = pearson(hist, prof), cur = byDo.get(doPc);
+      if (!cur || score > cur.score) byDo.set(doPc, { doPc, mode, tonic: t, score });
+    }
+  }
+  return [...byDo.values()].sort((a, b) => b.score - a.score);
+}
+
+return {addNote,estimateDo,scalePcs,analyzeDo};
 })();
 const ET=Object.assign({},__m_fft,__m_notes,__m_pitch,__m_vocal,__m_tunings,__m_source,__m_smooth,__m_chord,__m_scale);
 /* ===== src/app/01-core.js ===== */
@@ -3149,25 +3199,38 @@ const TuneStr=(()=>{
   /* Vocal mode: one calm note, big confidence %, thin cents bar, Lock / Release. */
   /* Guess Do from what is sung: every tracked note adds its length to a pitch-class histogram (it slowly forgets, ~30 s), and the
      histogram is matched against major/minor key profiles. Only an estimate: it needs a few seconds of singing and says how sure it is. */
-  const dHist=new Float64Array(12);let dLast=0,dShow=0,dBest=null;
+  const dHist=new Float64Array(12),dRound=new Float64Array(12);let dLast=0,dShow=0,dRes=null;
   const feedDo=(now,midi,conf)=>{
     const dt=Math.min(120,now-dLast);dLast=now;if(dt<=0)return;
-    const k=Math.exp(-dt/45000);for(let i=0;i<12;i++)dHist[i]*=k;
-    ET.addNote(dHist,midi,dt/1000*Math.max(.3,Math.min(1,(conf||60)/100)));
+    const k=Math.exp(-dt/45000),w=dt/1000*Math.max(.3,Math.min(1,(conf||60)/100));
+    for(let i=0;i<12;i++){dHist[i]*=k;dRound[i]*=k}
+    ET.addNote(dHist,midi,w);dRound[(((Math.round(midi))%12)+12)%12]+=w;
   };
+  const doName=p=>window.__chartName?window.__chartName(p):ET.noteName(p,SP);
+  const scaleNames=p=>window.__chartScale?window.__chartScale(p):ET.scalePcs(p).map(x=>ET.noteName(x,SP));
+  const nm=p=>ET.noteName(p,SP);
+  const pcIn=(d,pc)=>{const i=ET.scalePcs(d).indexOf(pc);return i<0?nm(pc):scaleNames(d)[i]};
   const drawDo=()=>{
-    let w=0;for(const x of dHist)w+=x;
-    const box=$('#tnDo');
-    if(w<3){$('#tnDoN').textContent='–';$('#tnDoP').textContent='';$('#tnDoS').textContent=w<0.3?'Sing a few notes and I will guess the key.':'Listening to your notes…';$('#tnDoUse').hidden=true;box.classList.add('weak');dBest=null;return}
-    const est=ET.estimateDo(dHist),b=est[0],nm=window.__chartName?window.__chartName:(p=>ET.noteName(p,SP));
-    dBest=b;box.classList.toggle('weak',b.confidence<.45);
-    $('#tnDoN').textContent=nm(b.doPc);$('#tnDoP').textContent=Math.round(b.confidence*100)+'%';
-    const rel=nm((b.doPc+9)%12);
-    $('#tnDoS').textContent=nm(b.doPc)+' major / '+rel+' minor'+(est[1]&&est[1].confidence>.15?' · or '+nm(est[1].doPc)+' ('+Math.round(est[1].confidence*100)+'%)':'')+(b.confidence<.45?' · not sure yet':'');
-    $('#tnDoUse').hidden=false;
+    const box=$('#tnDo');let w=0;for(const x of dRound)w+=x;
+    const r=w>=1.5?ET.analyzeDo(dRound,dHist):null;dRes=r;
+    if(!r||r.sung.length<2){$('#tnDoSung').textContent='';$('#tnDoChips').innerHTML='';$('#tnDoS').textContent=w<0.3?'Sing a few notes and I will work out which keys are possible.':'Listening to your notes…';$('#tnDoWhy').hidden=true;box.classList.add('weak');return}
+    $('#tnDoSung').textContent='You sang: '+r.sung.map(nm).join(' ');
+    const html=r.fits.slice(0,5).map((f,i)=>'<button type="button" data-pc="'+f.doPc+'" class="'+(i===0?'best':'')+'">'+doName(f.doPc)+'<small>'+Math.round(f.confidence*100)+'%</small></button>').join('')+(r.fits.length>5?'<span class="more">+'+(r.fits.length-5)+'</span>':'');
+    if($('#tnDoChips').dataset.h!==html){$('#tnDoChips').dataset.h=html;$('#tnDoChips').innerHTML=html}
+    box.classList.toggle('weak',r.fits.length>3&&r.fits[0].confidence<.5);
+    const hs=r.hints.slice(0,4).map(h=>pcIn(h.doPc,h.pc)+' → '+doName(h.doPc)).join(' · ');
+    $('#tnDoS').textContent=r.approx?'No single key holds every note – closest fits shown':r.fits.length===1?'Only '+doName(r.fits[0].doPc)+' major holds all of them':(hs?'Not sure yet. Sing '+hs:'Several keys hold all of them');
+    $('#tnDoWhy').hidden=false;
   };
-  $('#tnDoUse').onclick=()=>{if(dBest&&window.__chartSetKey)window.__chartSetKey(dBest.doPc)};
-  $('#tnDoClr').onclick=()=>{dHist.fill(0);drawDo()};
+  $('#tnDoChips').onclick=e=>{const b=e.target.closest('button');if(b&&window.__chartSetKey)window.__chartSetKey(+b.dataset.pc)};
+  $('#tnDoClr').onclick=()=>{dHist.fill(0);dRound.fill(0);drawDo()};
+  const whyOpen=o=>{$('#tnW').hidden=!o;$('#tnWBg').hidden=!o;if(!o||!dRes)return;
+    const r=dRes,list=(d)=>doName(d)+' major = '+scaleNames(d).join(' ');
+    $('#tnWL').innerHTML='<p class="wSung">You sang <b>'+r.sung.map(nm).join(' ')+'</b></p>'
+      +r.fits.map(f=>'<div class="wRow ok"><b>✓ '+doName(f.doPc)+'</b><span>'+(f.out.length?'almost: '+f.out.map(nm).join(', ')+' is not in it. ':'every note you sang is in it. ')+list(f.doPc)+'</span></div>').join('')
+      +r.excluded.map(x=>'<div class="wRow no"><b>✗ '+doName(x.doPc)+'</b><span>'+x.out.slice(0,3).map(nm).join(', ')+(x.out.length>3?' +'+(x.out.length-3):'')+' is not in '+doName(x.doPc)+' major. '+scaleNames(x.doPc).join(' ')+'</span></div>').join('');
+  };
+  $('#tnDoWhy').onclick=()=>whyOpen(true);$('#tnWX').onclick=$('#tnWBg').onclick=()=>whyOpen(false);
   const vocalFrame=(now,r,loud)=>{
     const a4=+$('#tnRef').value||440;
     const st=VT.update(now,r?ET.freqToMidi(r.freq,a4):null,r?r.clarity:0);
@@ -3456,14 +3519,14 @@ const TuneStr=(()=>{
     if(id){
       window.__chartOn=true;const snd=curSnd();
       if(!snd.layers){voice=startOrgan(root,q)}
-      else{audio();hint('Loading '+snd.name+'…');
+      else{audio();hint('Loading…');
         startSampled(snd,root,q,my).then(v=>{if(!v)return;if(my!==tok){stopVoice(v,true);return}voice=v;loadErr=false;hint()})
           .catch(()=>{if(my===tok){loadErr=true;playing=null;mark();window.__chartOn=false;hint()}})}
     }
     else offT=setTimeout(()=>{window.__chartOn=false},700);   /* the mic hears the tail too, so detection stays quiet a moment */
   }
   function stop(){if(playing)setPlaying(null)}
-  function hint(t){const h=$$('#tnPiano .pHint');if(h)h.textContent=t||(loadErr?'Could not load this sound (offline?) – pick another':'Tap to play · hold a chord to change it')}
+  function hint(t){const h=$$('#tnPiano .pHint');if(h)h.textContent=t||(loadErr?'Could not load this sound (offline?)':'Tap = play · hold = change chord')}
 
   /* ---- touch: tap plays/stops, long-press edits the quality ---- */
   let pt=0,pk=null,longDone=false;
@@ -3509,6 +3572,6 @@ const TuneStr=(()=>{
     $$('#tnQR').onclick=()=>{if(sheetFor){delete over[sheetFor];save();draw()}closeQ()};
     draw();
   }
-  window.__chartSetKey=pc=>{key=((pc%12)+12)%12;save();stop();draw()};window.__chartName=pc=>tonicName(pc);window.__chartRedraw=draw;window.__chartStop=stop;window.__chartAudio=()=>({ctx,out});window.__chartVoicing=(k,d,q)=>{const o=key;key=k;const r=voicing(tonicMidi()+d,q);key=o;return r};
+  window.__chartSetKey=pc=>{key=((pc%12)+12)%12;save();stop();draw()};window.__chartName=pc=>tonicName(pc);window.__chartScale=pc=>{const tn=tonicName(pc);return STEP.map((d,i)=>{const r=degName(tn,pc,d,i);return r&&!r.n.includes('?')?r.n:nn((pc+d)%12)})};window.__chartRedraw=draw;window.__chartStop=stop;window.__chartAudio=()=>({ctx,out});window.__chartVoicing=(k,d,q)=>{const o=key;key=k;const r=voicing(tonicMidi()+d,q);key=o;return r};
   init();
 })();

@@ -40,12 +40,13 @@
       <div id="tnKey"></div>
     </div>
     <div id="tnDo" aria-live="polite">
-      <div class="doRow"><span class="doL">Do ≈</span><b id="tnDoN">–</b><span id="tnDoP"></span></div>
-      <div id="tnDoS">Sing a few notes and I will guess the key.</div>
-      <div class="doBtns"><button id="tnDoUse" class="pill alt" type="button" hidden>Use for the chart</button><button id="tnDoClr" class="pill alt" type="button">Clear</button></div>
+      <div class="doHead"><b>Possible Do</b><span id="tnDoSung"></span></div>
+      <div id="tnDoChips"></div>
+      <div id="tnDoS">Sing a few notes and I will work out which keys are possible.</div>
+      <div class="doBtns"><button id="tnDoWhy" class="pill alt" type="button" hidden>Why?</button><button id="tnDoClr" class="pill alt" type="button">Clear</button></div>
     </div>
     <div id="tnPiano" aria-label="Chord family chart">
-      <div class="pTop"><button id="tnKeyBtn" class="pill alt" type="button" aria-haspopup="dialog">Do = C</button><button id="tnSndBtn" class="pill alt" type="button" aria-haspopup="dialog">Organ</button><span class="pHint">Tap to play · hold a chord to change it</span></div>
+      <div class="pTop"><button id="tnKeyBtn" class="pill alt" type="button" aria-haspopup="dialog">Do = C</button><button id="tnSndBtn" class="pill alt" type="button" aria-haspopup="dialog">Organ</button><span class="pHint">Tap = play · hold = change chord</span></div>
       <div id="tnPb" class="pRow pBlack"></div>
       <div id="tnPw" class="pRow pWhite"></div>
     </div>
@@ -65,6 +66,12 @@
     <h3>Do = ?</h3>
     <div class="shGrid k4" id="tnKL"></div>
     <button id="tnKX" class="pill" type="button">Done</button>
+  </div>
+  <div id="tnWBg" class="shBg" hidden></div>
+  <div id="tnW" class="sh" role="dialog" aria-label="Why these keys" hidden>
+    <h3>Why these keys?</h3>
+    <div id="tnWL"></div>
+    <button id="tnWX" class="pill" type="button">Done</button>
   </div>
   <div id="tnSBg" class="shBg" hidden></div>
   <div id="tnS" class="sh" role="dialog" aria-label="Chart sound" hidden>

@@ -78,25 +78,38 @@
   /* Vocal mode: one calm note, big confidence %, thin cents bar, Lock / Release. */
   /* Guess Do from what is sung: every tracked note adds its length to a pitch-class histogram (it slowly forgets, ~30 s), and the
      histogram is matched against major/minor key profiles. Only an estimate: it needs a few seconds of singing and says how sure it is. */
-  const dHist=new Float64Array(12);let dLast=0,dShow=0,dBest=null;
+  const dHist=new Float64Array(12),dRound=new Float64Array(12);let dLast=0,dShow=0,dRes=null;
   const feedDo=(now,midi,conf)=>{
     const dt=Math.min(120,now-dLast);dLast=now;if(dt<=0)return;
-    const k=Math.exp(-dt/45000);for(let i=0;i<12;i++)dHist[i]*=k;
-    ET.addNote(dHist,midi,dt/1000*Math.max(.3,Math.min(1,(conf||60)/100)));
+    const k=Math.exp(-dt/45000),w=dt/1000*Math.max(.3,Math.min(1,(conf||60)/100));
+    for(let i=0;i<12;i++){dHist[i]*=k;dRound[i]*=k}
+    ET.addNote(dHist,midi,w);dRound[(((Math.round(midi))%12)+12)%12]+=w;
   };
+  const doName=p=>window.__chartName?window.__chartName(p):ET.noteName(p,SP);
+  const scaleNames=p=>window.__chartScale?window.__chartScale(p):ET.scalePcs(p).map(x=>ET.noteName(x,SP));
+  const nm=p=>ET.noteName(p,SP);
+  const pcIn=(d,pc)=>{const i=ET.scalePcs(d).indexOf(pc);return i<0?nm(pc):scaleNames(d)[i]};
   const drawDo=()=>{
-    let w=0;for(const x of dHist)w+=x;
-    const box=$('#tnDo');
-    if(w<3){$('#tnDoN').textContent='–';$('#tnDoP').textContent='';$('#tnDoS').textContent=w<0.3?'Sing a few notes and I will guess the key.':'Listening to your notes…';$('#tnDoUse').hidden=true;box.classList.add('weak');dBest=null;return}
-    const est=ET.estimateDo(dHist),b=est[0],nm=window.__chartName?window.__chartName:(p=>ET.noteName(p,SP));
-    dBest=b;box.classList.toggle('weak',b.confidence<.45);
-    $('#tnDoN').textContent=nm(b.doPc);$('#tnDoP').textContent=Math.round(b.confidence*100)+'%';
-    const rel=nm((b.doPc+9)%12);
-    $('#tnDoS').textContent=nm(b.doPc)+' major / '+rel+' minor'+(est[1]&&est[1].confidence>.15?' · or '+nm(est[1].doPc)+' ('+Math.round(est[1].confidence*100)+'%)':'')+(b.confidence<.45?' · not sure yet':'');
-    $('#tnDoUse').hidden=false;
+    const box=$('#tnDo');let w=0;for(const x of dRound)w+=x;
+    const r=w>=1.5?ET.analyzeDo(dRound,dHist):null;dRes=r;
+    if(!r||r.sung.length<2){$('#tnDoSung').textContent='';$('#tnDoChips').innerHTML='';$('#tnDoS').textContent=w<0.3?'Sing a few notes and I will work out which keys are possible.':'Listening to your notes…';$('#tnDoWhy').hidden=true;box.classList.add('weak');return}
+    $('#tnDoSung').textContent='You sang: '+r.sung.map(nm).join(' ');
+    const html=r.fits.slice(0,5).map((f,i)=>'<button type="button" data-pc="'+f.doPc+'" class="'+(i===0?'best':'')+'">'+doName(f.doPc)+'<small>'+Math.round(f.confidence*100)+'%</small></button>').join('')+(r.fits.length>5?'<span class="more">+'+(r.fits.length-5)+'</span>':'');
+    if($('#tnDoChips').dataset.h!==html){$('#tnDoChips').dataset.h=html;$('#tnDoChips').innerHTML=html}
+    box.classList.toggle('weak',r.fits.length>3&&r.fits[0].confidence<.5);
+    const hs=r.hints.slice(0,4).map(h=>pcIn(h.doPc,h.pc)+' → '+doName(h.doPc)).join(' · ');
+    $('#tnDoS').textContent=r.approx?'No single key holds every note – closest fits shown':r.fits.length===1?'Only '+doName(r.fits[0].doPc)+' major holds all of them':(hs?'Not sure yet. Sing '+hs:'Several keys hold all of them');
+    $('#tnDoWhy').hidden=false;
   };
-  $('#tnDoUse').onclick=()=>{if(dBest&&window.__chartSetKey)window.__chartSetKey(dBest.doPc)};
-  $('#tnDoClr').onclick=()=>{dHist.fill(0);drawDo()};
+  $('#tnDoChips').onclick=e=>{const b=e.target.closest('button');if(b&&window.__chartSetKey)window.__chartSetKey(+b.dataset.pc)};
+  $('#tnDoClr').onclick=()=>{dHist.fill(0);dRound.fill(0);drawDo()};
+  const whyOpen=o=>{$('#tnW').hidden=!o;$('#tnWBg').hidden=!o;if(!o||!dRes)return;
+    const r=dRes,list=(d)=>doName(d)+' major = '+scaleNames(d).join(' ');
+    $('#tnWL').innerHTML='<p class="wSung">You sang <b>'+r.sung.map(nm).join(' ')+'</b></p>'
+      +r.fits.map(f=>'<div class="wRow ok"><b>✓ '+doName(f.doPc)+'</b><span>'+(f.out.length?'almost: '+f.out.map(nm).join(', ')+' is not in it. ':'every note you sang is in it. ')+list(f.doPc)+'</span></div>').join('')
+      +r.excluded.map(x=>'<div class="wRow no"><b>✗ '+doName(x.doPc)+'</b><span>'+x.out.slice(0,3).map(nm).join(', ')+(x.out.length>3?' +'+(x.out.length-3):'')+' is not in '+doName(x.doPc)+' major. '+scaleNames(x.doPc).join(' ')+'</span></div>').join('');
+  };
+  $('#tnDoWhy').onclick=()=>whyOpen(true);$('#tnWX').onclick=$('#tnWBg').onclick=()=>whyOpen(false);
   const vocalFrame=(now,r,loud)=>{
     const a4=+$('#tnRef').value||440;
     const st=VT.update(now,r?ET.freqToMidi(r.freq,a4):null,r?r.clarity:0);

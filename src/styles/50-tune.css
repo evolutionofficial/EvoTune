@@ -94,12 +94,12 @@
 /* Chord family chart (Vocal tab) */
 #tnPiano{display:none;width:100%;max-width:440px;flex-direction:column;gap:8px;margin-top:6px}
 #tune[data-mode=vocal] #tnPiano{display:flex}
-#tnPiano .pTop{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#tnPiano .pTop{display:flex;align-items:center;gap:8px}
 #tnKeyBtn,#tnSndBtn{background:var(--card);color:var(--fg);border:1px solid var(--ln);white-space:nowrap}
-#tnPiano .pHint{font-size:12px;color:var(--mut);flex:1 1 100%;order:3}
+#tnPiano .pHint{font-size:11px;line-height:1.25;color:var(--mut);flex:1 1 0;min-width:0;text-align:right}
 #tnPiano .pRow{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
-#tnPiano .k{height:64px;border-radius:12px;border:0;font:600 clamp(15px,4.6vw,19px)/1 inherit;letter-spacing:-.01em;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transition:transform .08s,background .12s,color .12s}
-#tnPiano .pWhite .k{height:78px;background:#f4ede4;color:#d9731a}
+#tnPiano .k{height:52px;border-radius:12px;border:0;font:600 clamp(15px,4.6vw,19px)/1 inherit;letter-spacing:-.01em;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transition:transform .08s,background .12s,color .12s}
+#tnPiano .pWhite .k{height:64px;background:#f4ede4;color:#d9731a}
 #tnPiano .pBlack .k{background:var(--acc);color:#fff;transform:translateX(calc(50% + 3px))}
 #tnPiano .pBlack .k:active{transform:translateX(calc(50% + 3px)) scale(.95)}
 #tnPiano .pWhite .k:active{transform:scale(.95)}
@@ -116,14 +116,24 @@
 .shGrid button.on{border-color:var(--acc);color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
 #tnChord.tent #tnCh{opacity:.42}
 #tnChord.tent #tnChSub{color:var(--mut)}
-/* Do estimate (Vocal tab) */
-#tnDo{display:none;flex-direction:column;align-items:center;gap:4px;width:100%;margin-top:4px}
+/* Possible Do (Vocal tab) */
+#tnDo{display:none;flex-direction:column;align-items:center;gap:6px;width:100%;margin-top:4px}
 #tune[data-mode=vocal] #tnDo{display:flex}
-#tnDo .doRow{display:flex;align-items:baseline;gap:8px}
-#tnDo .doL{font-size:14px;color:var(--mut)}
-#tnDoN{font-size:34px;font-weight:700;letter-spacing:-.02em;color:var(--acc);line-height:1}
-#tnDoP{font-size:14px;color:var(--mut);font-variant-numeric:tabular-nums}
-#tnDoS{font-size:13px;color:var(--mut);min-height:1.2em;text-align:center}
+#tnDo .doHead{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 10px;font-size:13px;color:var(--mut)}
+#tnDo .doHead b{color:var(--fg);font-size:14px}
+#tnDoChips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;min-height:50px}
+#tnDoChips button{min-width:62px;padding:8px 14px;border-radius:14px;border:1px solid var(--ln);background:var(--card);color:var(--fg);font:700 24px/1 inherit;letter-spacing:-.01em}
+#tnDoChips button small{display:block;font:500 11px/1 inherit;color:var(--mut);margin-top:4px}
+#tnDoChips button.best{border-color:var(--acc);color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+#tnDoChips .more{align-self:center;color:var(--mut);font-size:13px}
+#tnDoS{font-size:13px;color:var(--mut);min-height:1.2em;text-align:center;padding:0 8px}
 #tnDo .doBtns{display:flex;gap:8px}
 #tnDo .doBtns button{padding:7px 12px;font-size:13px;background:var(--card);color:var(--fg);border:1px solid var(--ln)}
-#tnDo.weak #tnDoN{opacity:.5}
+#tnDo.weak #tnDoChips{opacity:.8}
+#tnW{max-height:78%;overflow:auto}
+#tnWL{display:flex;flex-direction:column;gap:8px;overflow:auto;max-height:52vh}
+#tnWL .wSung{margin:0 0 4px;font-size:14px;color:var(--mut)}
+#tnWL .wRow{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:10px;background:var(--bg);font-size:13px;color:var(--mut)}
+#tnWL .wRow b{font-size:15px}
+#tnWL .wRow.ok b{color:var(--acc)}
+#tnWL .wRow.no b{color:var(--fg)}

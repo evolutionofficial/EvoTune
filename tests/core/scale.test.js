@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { addNote, estimateDo } from '../../src/core/scale.js';
+import { addNote, estimateDo, analyzeDo } from '../../src/core/scale.js';
 
 let seed = 7; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
 const MAJ = [0, 2, 4, 5, 7, 9, 11], MIN = [0, 2, 3, 5, 7, 8, 10];
@@ -34,4 +34,23 @@ describe('estimateDo', () => {
     expect(first / n, `first ${first}/${n}`).toBeGreaterThan(0.7); expect(two / n, `top2 ${two}/${n}`).toBeGreaterThan(0.9);
   });
   it('confidence grows with more notes', () => { const a = estimateDo(melody(7, MAJ, 6))[0].confidence, b = estimateDo(melody(7, MAJ, 80))[0].confidence; expect(b).toBeGreaterThan(a * 0.9); expect(b).toBeGreaterThan(0.5); });
+});
+
+describe('analyzeDo: which Do is possible, and why the others are not', () => {
+  const sing = (pcs, w = 1) => { const r = new Float64Array(12); for (const p of pcs) r[p] += w; return r; };
+  const C = 0, D = 2, E = 4, F = 5, G = 7, A = 9, B = 11, Bb = 10, Fs = 6;
+  const fitsOf = (pcs) => analyzeDo(sing(pcs)).fits.map((f) => f.doPc).sort((a, b) => a - b);
+  it('C D E G A -> Do could be C, F or G', () => { expect(fitsOf([C, D, E, G, A])).toEqual([C, F, G]); });
+  it('why not C#? the sung D and E are not in C# major; why not D? the sung C is not in D major (it has C#)', () => {
+    const r = analyzeDo(sing([C, D, E, G, A])); const ex = (d) => r.excluded.find((x) => x.doPc === d);
+    expect(ex(1).out).toContain(D); expect(ex(1).out).toContain(E); expect(ex(D).out).toContain(C); expect(ex(D).out).not.toContain(A);
+  });
+  it('B ruled out F (F major has Bb), Bb rules out C and G', () => { expect(fitsOf([C, D, E, G, A, B])).toEqual([C, G]); expect(fitsOf([C, D, E, G, A, Bb])).toEqual([F]); });
+  it('F# singles out G; with F natural G is ruled out', () => { expect(fitsOf([C, D, E, G, A, Fs])).toEqual([G]); expect(fitsOf([C, D, E, G, A, F])).toEqual([C, F]); });
+  it('a C-less set C D E... without C: D, G both possible (F# present)', () => { expect(fitsOf([D, E, Fs, G, A])).toEqual([D, G]); });
+  it('hints name the notes that would settle it', () => { const h = analyzeDo(sing([C, D, E, G, A])).hints; expect(h).toContainEqual({ pc: Fs, doPc: G }); expect(h).toContainEqual({ pc: Bb, doPc: F }); });
+  it('a short passing note does not count as sung', () => { const r = sing([C, D, E, G, A], 2); r[Fs] = 0.15; expect(analyzeDo(r).fits.map((f) => f.doPc).sort((a, b) => a - b)).toEqual([C, F, G]); });
+  it('a minor melody (A minor) fits its relative major C, and the likeliest is first', () => { const r = analyzeDo(sing([A, B, C, D, E, F, G], 1)); expect(r.fits.map((f) => f.doPc)).toContain(C); });
+  it('when no scale holds every note, the closest ones are listed and flagged approx', () => { const r = analyzeDo(sing([C, 1, D, 3, E, F, Fs, G, 8, A, Bb, B])); expect(r.approx).toBe(true); expect(r.fits.length).toBeGreaterThan(0); });
+  it('confidences of the fits add up to 1', () => { const r = analyzeDo(sing([C, D, E, G, A])); expect(r.fits.reduce((s, f) => s + f.confidence, 0)).toBeCloseTo(1); });
 });

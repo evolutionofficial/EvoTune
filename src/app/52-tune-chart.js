@@ -136,14 +136,14 @@
     if(id){
       window.__chartOn=true;const snd=curSnd();
       if(!snd.layers){voice=startOrgan(root,q)}
-      else{audio();hint('Loading '+snd.name+'…');
+      else{audio();hint('Loading…');
         startSampled(snd,root,q,my).then(v=>{if(!v)return;if(my!==tok){stopVoice(v,true);return}voice=v;loadErr=false;hint()})
           .catch(()=>{if(my===tok){loadErr=true;playing=null;mark();window.__chartOn=false;hint()}})}
     }
     else offT=setTimeout(()=>{window.__chartOn=false},700);   /* the mic hears the tail too, so detection stays quiet a moment */
   }
   function stop(){if(playing)setPlaying(null)}
-  function hint(t){const h=$$('#tnPiano .pHint');if(h)h.textContent=t||(loadErr?'Could not load this sound (offline?) – pick another':'Tap to play · hold a chord to change it')}
+  function hint(t){const h=$$('#tnPiano .pHint');if(h)h.textContent=t||(loadErr?'Could not load this sound (offline?)':'Tap = play · hold = change chord')}
 
   /* ---- touch: tap plays/stops, long-press edits the quality ---- */
   let pt=0,pk=null,longDone=false;
@@ -189,6 +189,6 @@
     $$('#tnQR').onclick=()=>{if(sheetFor){delete over[sheetFor];save();draw()}closeQ()};
     draw();
   }
-  window.__chartSetKey=pc=>{key=((pc%12)+12)%12;save();stop();draw()};window.__chartName=pc=>tonicName(pc);window.__chartRedraw=draw;window.__chartStop=stop;window.__chartAudio=()=>({ctx,out});window.__chartVoicing=(k,d,q)=>{const o=key;key=k;const r=voicing(tonicMidi()+d,q);key=o;return r};
+  window.__chartSetKey=pc=>{key=((pc%12)+12)%12;save();stop();draw()};window.__chartName=pc=>tonicName(pc);window.__chartScale=pc=>{const tn=tonicName(pc);return STEP.map((d,i)=>{const r=degName(tn,pc,d,i);return r&&!r.n.includes('?')?r.n:nn((pc+d)%12)})};window.__chartRedraw=draw;window.__chartStop=stop;window.__chartAudio=()=>({ctx,out});window.__chartVoicing=(k,d,q)=>{const o=key;key=k;const r=voicing(tonicMidi()+d,q);key=o;return r};
   init();
 })();
