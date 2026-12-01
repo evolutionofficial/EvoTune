@@ -3298,7 +3298,7 @@ const TuneStr=(()=>{
     const w=$$('#tnPw'),b=$$('#tnPb');if(!w)return;
     const html=(arr,black)=>arr.map((s,i)=>{const id=(black?'b':'w')+i,q=qOf(id,s.q),r=spell(s.d,s.deg);
       const st=black?'grid-column:'+(s.b+1)+';':'';
-      return '<button type="button" class="k'+(black?' bk':'')+(playing===id?' on':'')+(over[id]!==undefined?' ed':'')+'" data-id="'+id+'" data-r="'+((key+s.d)%12)+'" data-q="'+q+'" style="'+st+'">'+label(r,q)+'</button>'}).join('');
+      return '<button type="button" class="k'+(black?' bk':'')+(playing===id?' on':'')+(over[id]!==undefined?' ed':'')+'" data-id="'+id+'" data-r="'+(tonicMidi()+s.d)+'" data-q="'+q+'" style="'+st+'">'+label(r,q)+'</button>'}).join('');
     w.innerHTML=html(WHITE,false);b.innerHTML=html(BLACK,true);
   }
 
@@ -3309,7 +3309,7 @@ const TuneStr=(()=>{
     {id:'strings',name:'Strings',note:'string ensemble',layers:[{f:'strings',a:.4,r:.8,g:1}]},
     {id:'pad',name:'Piano + Pad',note:'piano into a soft pad',layers:[{f:'piano',a:.004,r:.6,g:1,dec:1.4,floor:.06},{f:'pad',a:.8,r:1.1,g:1.1}]},
     {id:'brass',name:'Brass',note:'brass section',layers:[{f:'brass',a:.09,r:.35,g:1}]},
-    {id:'synth',name:'Synth',note:'square lead, slightly detuned',layers:[{f:'synth',a:.02,r:.3,g:1,det:[-8,8],lp:5200}]},
+    {id:'synth',name:'Synth',note:'square lead, slightly detuned',layers:[{f:'synth',a:.02,r:.3,g:1.7,oct:12,det:[-8,8],lp:6500}]},
   ];
   let sndId='organ',loadErr=false;
   try{const x=localStorage.getItem('evotune.chartSnd');if(x&&SND.some(v=>v.id===x))sndId=x}catch(e){}
@@ -3333,11 +3333,13 @@ const TuneStr=(()=>{
   function freeBanks(keep){   /* decoded audio is big: keep it only for the sound in use */
     Object.keys(banks).forEach(f=>{if(!keep.includes(f))banks[f].then(bk=>bk.zones.forEach(z=>{z._p=null})).catch(()=>{})});
   }
-  /* widest voicing: root at C3 (G2-B2 for the high keys so it stays low), root again an octave up, then the chord up at octave 5 */
-  function voicing(root,q){
-    const r=(root>=6?36:48)+root,iv=IV[q]||IV[''],t=iv.length===4;
-    const up=iv.slice(1).map(x=>r+24+x);
-    return t?[r,r+12,r+24,...up]:[r,r+12,r+24,...up,r+36];
+  /* Close voicing that rises with the scale: the bass note of each chord sits at (Do + its distance from Do), so C Dm Em F G Am B all climb
+     and nothing drops back (Do itself is placed between G2 and F#3). Above the bass, the chord is stacked close, in root position. */
+  const tonicMidi=()=>(key>=7?36:48)+key;
+  function voicing(rootMidi,q){
+    const R=rootMidi,iv=IV[q]||IV[''],t=iv.length===4;
+    const up=iv.slice(1).map(x=>R+12+x);
+    return t?[R,R+12,...up]:[R,R+12,...up,R+24];
   }
   function env(g,t,a,floor,dec){
     g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(1,t+a);
@@ -3354,11 +3356,11 @@ const TuneStr=(()=>{
     return {g,srcs,lp,rel:.45};
   }
   async function startSampled(snd,root,q,my){
-    const c=audio(),notes=voicing(root,q);
+    const c=audio(),base=voicing(root,q);
     const bks=await Promise.all(snd.layers.map(l=>bank(l.f)));
     freeBanks(snd.layers.map(l=>l.f));
     const plan=[];
-    for(let li=0;li<snd.layers.length;li++)for(const m of notes)plan.push({li,m,z:zoneOf(bks[li],m)});
+    for(let li=0;li<snd.layers.length;li++)for(const n of base){const m=n+(snd.layers[li].oct||0);plan.push({li,m,z:zoneOf(bks[li],m)})}
     await Promise.all(plan.map(p=>zoneBuf(p.z).then(b=>{p.b=b})));
     if(my!==tok)return null;                                   /* tapped something else meanwhile */
     const t=c.currentTime+.02,g=c.createGain(),lp=c.createBiquadFilter();
@@ -3443,6 +3445,6 @@ const TuneStr=(()=>{
     $$('#tnQR').onclick=()=>{if(sheetFor){delete over[sheetFor];save();draw()}closeQ()};
     draw();
   }
-  window.__chartRedraw=draw;window.__chartStop=stop;window.__chartAudio=()=>({ctx,out});
+  window.__chartRedraw=draw;window.__chartStop=stop;window.__chartAudio=()=>({ctx,out});window.__chartVoicing=(k,d,q)=>{const o=key;key=k;const r=voicing(tonicMidi()+d,q);key=o;return r};
   init();
 })();
