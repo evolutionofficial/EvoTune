@@ -853,7 +853,7 @@ const TuneStr=(()=>{
     $('#tnName').textContent=n.name;$('#tnOct').textContent=n.octave;
     $('#tnHz').textContent=f.toFixed(1)+' Hz';
     const c=Math.max(-50,Math.min(50,cents));
-    $('#tnNeedle').style.left=(50+c)+'%';$('#tnNeedle').style.opacity='1';
+    $('#tnNeedle').style.setProperty('--c',c);$('#tnNeedle').style.opacity='1';
     $('#tnCents').textContent=(c>0?'+':'')+Math.round(c)+' cents';
     t.classList.toggle('ok',Math.abs(cents)<=3);
   };
@@ -957,7 +957,7 @@ const TuneStr=(()=>{
     okState=okState?Math.abs(x.cents)<=4:Math.abs(x.cents)<=2;const inTune=okState;      /* in tune from 2 cents, stays until 4: no flicker at the edge */
     $('#tnName').textContent=ET.noteName(((m%12)+12)%12,SP);$('#tnOct').textContent=Math.floor(m/12)-1;
     $('#tnHz').textContent=x.f.toFixed(1)+' Hz';
-    $('#tnNeedle').style.left=(50+c)+'%';$('#tnNeedle').style.opacity=held?'.3':'1';
+    $('#tnNeedle').style.setProperty('--c',c);$('#tnNeedle').style.opacity=held?'.3':'1';
     $('#tnCents').textContent=(rc>0?'+':'')+rc+' cents';
     t.classList.toggle('ok',inTune&&!held);
     TuneStr.draw(x.idx,inTune&&!held);
@@ -969,7 +969,7 @@ const TuneStr=(()=>{
     $('#tnName').textContent=n.name;$('#tnOct').textContent=n.octave;
     $('#tnConf').textContent=st.confidence+'%';
     const c=Math.max(-50,Math.min(50,st.cents));
-    $('#tnNeedle').style.left=(50+c)+'%';$('#tnNeedle').style.opacity='1';
+    $('#tnNeedle').style.setProperty('--c',c);$('#tnNeedle').style.opacity='1';
   };
   /* Auto: listen to what is being played and switch the mode by itself (voice -> Vocal, string -> Guitar or Bass).
      Only plucked-looking sounds count as strings; a held tone with no decay (organ, synth, whistling) is treated like a voice. */
