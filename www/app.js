@@ -1545,7 +1545,7 @@ const TuneStr=(()=>{
     if(m!=='vocal'&&window.__chartStop)window.__chartStop();
     if(m===mode)return;mode=m;VT.release();lastShown=null;sShown=null;sHist=[];SMS.reset();SMC.reset();if(m==='chord'){CA.resetChord();chHeld=false;$('#tnChHold').classList.remove('on');$('#tnChHold').textContent='Hold'}if(m==='guitar'||m==='bass')TuneStr.setMode(m);hist=[];view(null);vocalView(null);
     $('#tune').dataset.mode=m;if(window.TuneDrum)window.TuneDrum.mode(m==='drum');if(window.TuneRta)window.TuneRta.mode(m==='rta');if(window.TuneSpl)window.TuneSpl.mode(m==='spl');
-    document.querySelectorAll('#tnModes button[data-m]').forEach(x=>{const on=x.dataset.m===m;x.classList.toggle('on',on);x.setAttribute('aria-selected',on)});
+    document.querySelectorAll('#tnModes button[data-m]').forEach(x=>{const on=x.dataset.m===m||(m==='spl'&&x.dataset.m==='rta');x.classList.toggle('on',on);x.setAttribute('aria-selected',on)});
     if(!fromAuto)try{localStorage.setItem('evotune.mode',m)}catch(e){}
   };
   document.querySelectorAll('#tnModes button[data-m]:not(:disabled)').forEach(x=>x.addEventListener('click',()=>{if(autoOn)setAuto(false);setMode(x.dataset.m)}));   /* choosing a mode by hand turns Auto off */
@@ -2209,6 +2209,8 @@ window.TuneSpl=(()=>{
     if(typeof note==='function')note('Calibrated: the meter now reads '+ref.toFixed(1)+' dB');
   };
   $('#tnSplDef').onclick=()=>{S.offset=ET.DEFAULT_OFFSET;S.cal=false;save();if(M){M.set('offset',S.offset);M.reset()}hist=[];labels();open(false)};
+  /* Spectrum and Level are two views of one Meter tab: the switch at the top of each screen changes the mode behind the tab */
+  $('#tune').addEventListener('click',e=>{const b=e.target.closest('.mtSw button');if(!b||b.classList.contains('on'))return;const t=document.querySelector('#tnModes button[data-m="'+b.dataset.go+'"]');if(t)t.click()});
   labels();
   if($('#tune').dataset.mode==='spl')mode(true);
   return {frame,mode,state:S,last:()=>last};

@@ -600,13 +600,15 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
 .splCb{display:flex;align-items:center;justify-content:center;gap:16px}
 .splCb button{width:56px;height:48px;border-radius:12px;border:1px solid var(--ln);background:var(--bg);color:var(--fg);font:700 24px/1 inherit}
 .splCb b{min-width:3.6em;text-align:center;font-size:30px;font-variant-numeric:tabular-nums}
+
+.mtSw{align-self:center}
 </style>
 </head>
 <body>
 
 <section id="tune" class="v">
   <div class="hd"><h1><span class="wm"><span>Evo<i>Tune</i></span><small class="by">Evolution Digital Studio</small></span></h1><button class="ic" id="tnLib" type="button" aria-label="Settings">☰</button></div>
-  <div id="tnModes" role="tablist" aria-label="Mode"><button id="tnAuto" class="auto on" type="button" aria-pressed="true">Auto</button><button data-m="chromatic" class="on" type="button">Chromatic</button><button data-m="vocal" type="button">Vocal</button><button data-m="guitar" type="button">Guitar</button><button data-m="bass" type="button">Bass</button><button data-m="drum" type="button">Drum</button><button data-m="rta" type="button">RTA</button><button data-m="spl" type="button">dB</button><button data-m="chord" type="button">Chord</button></div>
+  <div id="tnModes" role="tablist" aria-label="Mode"><button id="tnAuto" class="auto on" type="button" aria-pressed="true">Auto</button><button data-m="chromatic" class="on" type="button">Chromatic</button><button data-m="vocal" type="button">Vocal</button><button data-m="guitar" type="button">Guitar</button><button data-m="bass" type="button">Bass</button><button data-m="drum" type="button">Drum</button><button data-m="rta" type="button">Meter</button><button data-m="spl" type="button" hidden>Level</button><button data-m="chord" type="button">Chord</button></div>
   <div id="tnBody">
     <div id="tnKitPick">
       <div id="tnKitImg"><img src="img/drum-kit.webp" alt="Drum kit" width="786" height="556" draggable="false">
@@ -624,6 +626,7 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
       <div id="tnDStage"><svg id="tnDSvg" aria-hidden="true"><ellipse id="tnDFill"/></svg><img id="tnDImg" alt="" draggable="false"></div>
     </div>
     <div id="tnRta">
+      <div class="dSeg mtSw" role="group" aria-label="Meter type"><button data-go="rta" type="button" class="on">Spectrum</button><button data-go="spl" type="button">Level</button></div>
       <div id="tnRtaPk" aria-live="off"><small>Peak</small><b id="tnRtaF">–</b><span id="tnRtaN"></span></div>
       <div id="tnRtaBox" aria-hidden="true"><canvas id="tnRtaCv"></canvas></div>
       <div id="tnRtaX" aria-hidden="true"></div>
@@ -632,6 +635,7 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
       <div id="tnRtaHint">The phone microphone is not calibrated. Use it to compare, and to find the frequency that sticks out.</div>
     </div>
     <div id="tnSpl">
+      <div class="dSeg mtSw" role="group" aria-label="Meter type"><button data-go="rta" type="button">Spectrum</button><button data-go="spl" type="button" class="on">Level</button></div>
       <div id="tnSplTop"><b id="tnSplDb">–</b><span id="tnSplU">dB(A)</span></div>
       <div id="tnSplSub"><span id="tnSplT">Fast</span><span id="tnSplCal">Not calibrated</span></div>
       <div id="tnSplBar" aria-hidden="true"><i></i><u></u></div>

@@ -252,7 +252,7 @@
     if(m!=='vocal'&&window.__chartStop)window.__chartStop();
     if(m===mode)return;mode=m;VT.release();lastShown=null;sShown=null;sHist=[];SMS.reset();SMC.reset();if(m==='chord'){CA.resetChord();chHeld=false;$('#tnChHold').classList.remove('on');$('#tnChHold').textContent='Hold'}if(m==='guitar'||m==='bass')TuneStr.setMode(m);hist=[];view(null);vocalView(null);
     $('#tune').dataset.mode=m;if(window.TuneDrum)window.TuneDrum.mode(m==='drum');if(window.TuneRta)window.TuneRta.mode(m==='rta');if(window.TuneSpl)window.TuneSpl.mode(m==='spl');
-    document.querySelectorAll('#tnModes button[data-m]').forEach(x=>{const on=x.dataset.m===m;x.classList.toggle('on',on);x.setAttribute('aria-selected',on)});
+    document.querySelectorAll('#tnModes button[data-m]').forEach(x=>{const on=x.dataset.m===m||(m==='spl'&&x.dataset.m==='rta');x.classList.toggle('on',on);x.setAttribute('aria-selected',on)});
     if(!fromAuto)try{localStorage.setItem('evotune.mode',m)}catch(e){}
   };
   document.querySelectorAll('#tnModes button[data-m]:not(:disabled)').forEach(x=>x.addEventListener('click',()=>{if(autoOn)setAuto(false);setMode(x.dataset.m)}));   /* choosing a mode by hand turns Auto off */

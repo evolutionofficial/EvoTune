@@ -306,3 +306,5 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
 .splCb{display:flex;align-items:center;justify-content:center;gap:16px}
 .splCb button{width:56px;height:48px;border-radius:12px;border:1px solid var(--ln);background:var(--bg);color:var(--fg);font:700 24px/1 inherit}
 .splCb b{min-width:3.6em;text-align:center;font-size:30px;font-variant-numeric:tabular-nums}
+
+.mtSw{align-self:center}

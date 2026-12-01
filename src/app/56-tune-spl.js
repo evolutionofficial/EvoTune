@@ -64,6 +64,8 @@ window.TuneSpl=(()=>{
     if(typeof note==='function')note('Calibrated: the meter now reads '+ref.toFixed(1)+' dB');
   };
   $('#tnSplDef').onclick=()=>{S.offset=ET.DEFAULT_OFFSET;S.cal=false;save();if(M){M.set('offset',S.offset);M.reset()}hist=[];labels();open(false)};
+  /* Spectrum and Level are two views of one Meter tab: the switch at the top of each screen changes the mode behind the tab */
+  $('#tune').addEventListener('click',e=>{const b=e.target.closest('.mtSw button');if(!b||b.classList.contains('on'))return;const t=document.querySelector('#tnModes button[data-m="'+b.dataset.go+'"]');if(t)t.click()});
   labels();
   if($('#tune').dataset.mode==='spl')mode(true);
   return {frame,mode,state:S,last:()=>last};
