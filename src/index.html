@@ -39,6 +39,11 @@
       <div id="tnKeyH">Key</div>
       <div id="tnKey"></div>
     </div>
+    <div id="tnPiano" aria-label="Chord family chart">
+      <div class="pTop"><button id="tnKeyBtn" class="pill alt" type="button" aria-haspopup="dialog">Do = C</button><span class="pHint">Tap to play · hold a chord to change it</span></div>
+      <div id="tnPb" class="pRow pBlack"></div>
+      <div id="tnPw" class="pRow pWhite"></div>
+    </div>
     <div id="tnDbg" aria-hidden="true"></div>
     <div id="tnMsg">Starting the microphone…</div>
   </div>
@@ -49,6 +54,19 @@
     <div class="tnTuL" id="tnTuL"></div>
     <div class="tnTuS" id="tnTuS"></div>
     <button id="tnTuX" class="pill" type="button">Done</button>
+  </div>
+  <div id="tnKBg" class="shBg" hidden></div>
+  <div id="tnK" class="sh" role="dialog" aria-label="Key" hidden>
+    <h3>Do = ?</h3>
+    <div class="shGrid k4" id="tnKL"></div>
+    <button id="tnKX" class="pill" type="button">Done</button>
+  </div>
+  <div id="tnQBg" class="shBg" hidden></div>
+  <div id="tnQ" class="sh" role="dialog" aria-label="Chord type" hidden>
+    <h3 id="tnQH">Chord type</h3>
+    <div class="shGrid k2" id="tnQL"></div>
+    <button id="tnQR" class="pill alt" type="button">Back to the default</button>
+    <button id="tnQX" class="pill" type="button">Cancel</button>
   </div>
   <div id="tnSpBg" hidden></div>
   <div id="tnSp" role="dialog" aria-label="Accidentals" hidden>

@@ -91,3 +91,28 @@
 #tnChHold.on{background:var(--acc)!important;color:var(--bg)!important;border-color:var(--acc)!important}
 #tune[data-mode=chord] #tnPre{display:none}
 #tnChHold,#tnKeyRst{white-space:nowrap}
+/* Chord family chart (Vocal tab) */
+#tnPiano{display:none;width:100%;max-width:440px;flex-direction:column;gap:8px;margin-top:6px}
+#tune[data-mode=vocal] #tnPiano{display:flex}
+#tnPiano .pTop{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#tnKeyBtn{background:var(--card);color:var(--fg);border:1px solid var(--ln);white-space:nowrap}
+#tnPiano .pHint{font-size:12px;color:var(--mut);text-align:right}
+#tnPiano .pRow{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+#tnPiano .k{height:64px;border-radius:12px;border:0;font:600 clamp(15px,4.6vw,19px)/1 inherit;letter-spacing:-.01em;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transition:transform .08s,background .12s,color .12s}
+#tnPiano .pWhite .k{height:78px;background:#f4ede4;color:#d9731a}
+#tnPiano .pBlack .k{background:var(--acc);color:#fff;transform:translateX(calc(50% + 3px))}
+#tnPiano .pBlack .k:active{transform:translateX(calc(50% + 3px)) scale(.95)}
+#tnPiano .pWhite .k:active{transform:scale(.95)}
+#tnPiano .pWhite .k.on{background:var(--acc);color:#fff;box-shadow:0 0 0 3px rgba(255,170,80,.35)}
+#tnPiano .pBlack .k.on{background:#f4ede4;color:#d9731a;box-shadow:0 0 0 3px rgba(255,170,80,.35)}
+#tnPiano .k.ed{outline:2px dashed rgba(255,255,255,.5);outline-offset:-5px}
+.shBg{position:absolute;inset:0;background:rgba(0,0,0,.55);z-index:5}
+.sh{position:absolute;left:0;right:0;bottom:0;z-index:6;background:var(--card);border-top:1px solid var(--ln);border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
+.sh[hidden],.shBg[hidden]{display:none}
+.sh h3{margin:0;font-size:17px}
+.shGrid{display:grid;gap:8px}.shGrid.k4{grid-template-columns:repeat(4,1fr)}.shGrid.k2{grid-template-columns:repeat(2,1fr)}
+.shGrid button{padding:14px 8px;border-radius:12px;border:1px solid var(--ln);background:var(--bg);color:var(--fg);font:600 17px/1 inherit}
+.shGrid button small{display:block;font-weight:400;font-size:11px;color:var(--mut);margin-top:5px}
+.shGrid button.on{border-color:var(--acc);color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+#tnChord.tent #tnCh{opacity:.42}
+#tnChord.tent #tnChSub{color:var(--mut)}

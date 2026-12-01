@@ -24,8 +24,10 @@
     $('#tnSpC').innerHTML=[1,3,6,8,10].map(pc=>{const cur=ET.noteName(pc,SP);return '<button type="button" data-pc="'+pc+'">'+cur+'<small>'+ET.SHARP[pc]+' / '+ET.FLAT[pc]+'</small></button>'}).join('');
     $('#tnSpP').textContent=[0,1,2,3,4,5,6,7,8,9,10,11].map(p=>ET.noteName(p,SP)).join('  ');
     if(mode==='guitar'||mode==='bass')TuneStr.draw(-1);
+    if(window.__chartRedraw)window.__chartRedraw();
     $('#tnSpB').textContent=SP.mode==='sharp'?'C♯':SP.mode==='flat'?'D♭':'C♯/D♭';
   };
+  window.__tuneSP=()=>SP;
   const spOpen=o=>{$('#tnSp').hidden=!o;$('#tnSpBg').hidden=!o;if(o)spDraw()};
   $('#tnSpB').onclick=()=>spOpen(true);$('#tnSpX').onclick=$('#tnSpBg').onclick=()=>spOpen(false);
   $('#tnSpM').onclick=e=>{const b=e.target.closest('button');if(!b)return;SP.mode=b.dataset.s;spSave();spDraw()};
@@ -55,6 +57,7 @@
     if(!on){if(!paused&&TuneMic.on){paused=true;TuneMic.pause()}return}
     if(paused){paused=false;TuneMic.resume()}
     const b=TuneMic.read();if(!b)return;
+    if(window.__chartOn)return;                       /* the chart is playing a chord: the mic would only hear that */
     const now=performance.now(),lv=ET.rms(b.subarray(b.length-2048)),g=gate();
     if(mode==='chord'){chordFrame(now,b,lv>g);return}
     let r=null;
@@ -151,24 +154,41 @@
   const QN={'':'','m':'m','dim':'dim','aug':'aug','sus4':'sus4','sus2':'sus2','7':'7','maj7':'maj7','m7':'m7'};
   const cname=c=>ET.noteName(c.root,SP)+QN[c.q];
   const kname=k=>ET.noteName(k.tonic,SP)+(k.mode==='minor'?' minor':' major');
+  /* Lock: the chord on screen only changes once a chord is really established. Until the analyzer is at least LOCK sure
+     it shows its best guess dimmed ("Listening"); then it locks and stays put, and a different chord has to be just as sure for ~0.5 s to replace it. */
+  const LOCK=0.70;
+  let lock=null,lkId='',lkN=0,wasSilent=true;
   const chordFrame=(now,b,loud)=>{
     if(autoOn){setAuto(false)}                                          /* Auto only chooses among Vocal/Guitar/Bass */
     CA.setA4(+$('#tnRef').value||440);
     if(now<chNext||chHeld)return;chNext=now+90;msg('');
+    if(wasSilent&&loud){CA.resetChord();lock=null;lkId='';lkN=0}      /* new sound after a pause: start listening fresh */
     const st=CA.push(b.subarray(b.length-8192),TuneMic.sampleRate);
+    wasSilent=st.silent;
     const t=$('#tune');
-    if(st.chord&&!st.silent){chLast=st;chAt=now;t.classList.remove('held');drawChord(st)}
+    if(st.chord&&!st.silent){
+      const id=st.chord.root+':'+st.chord.q;
+      if(st.confidence>=LOCK){
+        if(lock&&lock.root===st.chord.root&&lock.q===st.chord.q){lock.conf=st.confidence;lkId='';lkN=0}
+        else{lkN=lkId===id?lkN+1:1;lkId=id;if(lkN>=(lock?6:3)){lock={root:st.chord.root,q:st.chord.q,conf:st.confidence};lkId='';lkN=0}}
+      }else{lkId='';lkN=0}
+      chLast=st;chAt=now;t.classList.remove('held');
+      drawChord(lock?{chord:lock,confidence:lock.conf,candidates:[],locked:true}:{chord:st.chord,confidence:st.confidence,candidates:st.candidates,locked:false});
+    }
     else if(chLast&&now-chAt<holdMs()){t.classList.add('held');$('#tnChSub').textContent='Held'}
-    else{chLast=null;t.classList.remove('held');drawChord(null);msg('Listening…')}
+    else{chLast=null;lock=null;t.classList.remove('held');drawChord(null);msg('Listening…')}
     drawKeys(st.keys);
   };
-  const drawChord=st=>{
-    if(!st){$('#tnCh').textContent='–';$('#tnChSub').textContent='';$('#tnChSug').textContent='';$('#tnChCand').innerHTML='';return}
-    $('#tnCh').textContent=cname(st.chord);
-    const pct=Math.round(st.confidence*100);
-    $('#tnChSub').textContent=pct+'%'+(pct<45?' · not sure':'');
-    $('#tnChSug').textContent=st.suggestion?'Maybe '+cname(st.suggestion)+' · '+Math.round(st.suggestion.confidence*100)+'%':'';
-    const cs=st.candidates.find(c=>c.root===st.chord.root&&c.q===st.chord.q);$('#tnChCand').innerHTML=st.candidates.filter(c=>!(c.root===st.chord.root&&c.q===st.chord.q)&&cs&&c.score>cs.score-0.1).slice(0,2).map(c=>'<span>'+cname(c)+'</span>').join('');
+  const drawChord=v=>{
+    const box=$('#tnChord');
+    if(!v){box.classList.remove('tent');$('#tnCh').textContent='–';$('#tnChSub').textContent='';$('#tnChSug').textContent='';$('#tnChCand').innerHTML='';return}
+    box.classList.toggle('tent',!v.locked);
+    $('#tnCh').textContent=cname(v.chord);
+    const pct=Math.round(v.confidence*100);
+    $('#tnChSub').textContent=v.locked?pct+'% · locked':'Listening… '+pct+'%';
+    $('#tnChSug').textContent='';
+    const cs=v.candidates.find(c=>c.root===v.chord.root&&c.q===v.chord.q);
+    $('#tnChCand').innerHTML=v.locked||!cs?'':v.candidates.filter(c=>!(c.root===v.chord.root&&c.q===v.chord.q)&&c.score>cs.score-0.1).slice(0,2).map(c=>'<span>'+cname(c)+'</span>').join('');
   };
   let keyHtml='';
   const drawKeys=ks=>{
@@ -179,8 +199,9 @@
   };
   $('#tnKey').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k={tonic:+b.dataset.t,mode:b.dataset.m};keyPick=keyPick&&keyPick.tonic===k.tonic&&keyPick.mode===k.mode?null:k;keyHtml='';drawKeys(CA.state.keys)};
   $('#tnChHold').onclick=()=>{chHeld=!chHeld;$('#tnChHold').classList.toggle('on',chHeld);$('#tnChHold').setAttribute('aria-pressed',chHeld);$('#tnChHold').textContent=chHeld?'Held':'Hold'};
-  $('#tnKeyRst').onclick=()=>{CA.resetKey();CA.resetChord();keyPick=null;keyHtml='';chLast=null;drawChord(null);drawKeys([])};
+  $('#tnKeyRst').onclick=()=>{CA.resetKey();CA.resetChord();lock=null;lkId='';lkN=0;keyPick=null;keyHtml='';chLast=null;drawChord(null);drawKeys([])};
   const setMode=(m,fromAuto)=>{
+    if(m!=='vocal'&&window.__chartStop)window.__chartStop();
     if(m===mode)return;mode=m;VT.release();lastShown=null;sShown=null;sHist=[];SMS.reset();SMC.reset();if(m==='chord'){CA.resetChord();chHeld=false;$('#tnChHold').classList.remove('on');$('#tnChHold').textContent='Hold'}if(m==='guitar'||m==='bass')TuneStr.setMode(m);hist=[];view(null);vocalView(null);
     $('#tune').dataset.mode=m;
     document.querySelectorAll('#tnModes button[data-m]').forEach(x=>{const on=x.dataset.m===m;x.classList.toggle('on',on);x.setAttribute('aria-selected',on)});
