@@ -19,7 +19,7 @@ if (!tpl.includes('/*@APP_CSS@*/')) throw new Error('src/index.html lost its /*@
 writeFileSync('www/index.html', tpl.replace('/*@APP_CSS@*/', () => cat('src/styles', '.css').trimEnd()));
 // src/core is plain ES modules (tested with Vitest). For the browser we strip `export`/`import` and wrap them
 // into one scope that exposes `ET`, placed before the app code.
-const mods = ['notes', 'pitch', 'vocal', 'tunings', 'source'].map((f) => {
+const mods = ['notes', 'pitch', 'vocal', 'tunings', 'source', 'smooth'].map((f) => {
   const src = readFileSync(`src/core/${f}.js`, 'utf8').replace(/^import .*$/gm, '');
   const names = [...src.matchAll(/^export (?:const|function) (\w+)/gm)].map((m) => m[1]);
   return `(()=>{\n${src.replace(/^export /gm, '')}\nreturn {${names.join(',')}};\n})()`;   // each module keeps its own scope

@@ -318,6 +318,36 @@ function createSourceClassifier() {
 }
 
 return {createSourceClassifier};
+})(),
+(()=>{
+// Pitch smoother for instruments: turns jittery readings into a calm value so the needle can settle.
+// Works in MIDI (log-frequency) units. A new note locks fast (3 readings that agree); after that the value follows
+// slowly with a little extra speed when the pitch really moves, so turning a peg still tracks.
+// update(midi) -> smoothed midi.   reset() forgets the note.
+function createPitchSmoother(opts = {}) {
+  const slow = opts.slow || 0.05, fast = opts.fast || 0.35, jump = opts.jump || 0.6, win = opts.window || 5;
+  let buf = [], state = null, cand = [];
+  const median = (a) => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1]; };
+  return {
+    update(m) {
+      buf.push(m); if (buf.length > win) buf.shift();
+      const med = median(buf);
+      if (state == null || Math.abs(m - state) > jump) {          // a new note (or the very first reading)
+        cand.push(m); if (cand.length > 3) cand.shift();
+        if (cand.length === 3 && Math.max(...cand) - Math.min(...cand) < 0.35) { state = median(cand); buf = cand.slice(); cand = []; }
+        return state == null ? med : state;
+      }
+      cand = [];
+      const d = med - state, a = Math.abs(d) > 0.1 ? fast : slow;    // beyond 10 cents the pitch is really moving
+      state += a * d;
+      return state;
+    },
+    reset() { buf = []; state = null; cand = []; },
+    get value() { return state; },
+  };
+}
+
+return {createPitchSmoother};
 })());
 /* ===== src/app/01-core.js ===== */
 const K='evolyric-v1',$=s=>document.querySelector(s);
@@ -2858,6 +2888,8 @@ const TuneStr=(()=>{
   const VT=ET.createVocalTracker({autoLock:false});   /* follows the voice all the time */
   let lastShown=null,lastShownAt=0;
   let mode='chromatic',raf=0,lastGood=0,hist=[],shown=false;
+  /* instruments get a smoother: jittery readings settle into a calm value so the needle can rest */
+  const SMC=ET.createPitchSmoother(),SMS=ET.createPitchSmoother();let okState=false;
   const HOLD_MS=350;     /* very sensitive: speech and quiet singing count */
   let floor=0.0015;                                   /* running estimate of the room noise level */
   const HOLD=5000;                                     /* after the sound stops, the last note stays on screen (dimmed) this long */
@@ -2878,7 +2910,7 @@ const TuneStr=(()=>{
   $('#tnSpB').onclick=()=>spOpen(true);$('#tnSpX').onclick=$('#tnSpBg').onclick=()=>spOpen(false);
   $('#tnSpM').onclick=e=>{const b=e.target.closest('button');if(!b)return;SP.mode=b.dataset.s;spSave();spDraw()};
   $('#tnSpC').onclick=e=>{const b=e.target.closest('button');if(!b)return;const pc=+b.dataset.pc;SP.custom[pc]=SP.custom[pc]==='b'?'#':'b';SP.mode='custom';spSave();spDraw()};
-  TuneStr.spelling(()=>SP);TuneStr.onChange(()=>{sShown=null;sHist=[]});
+  TuneStr.spelling(()=>SP);TuneStr.onChange(()=>{sShown=null;sHist=[];SMS.reset()});
   spDraw();
   const msg=t=>{const e=$('#tnMsg');if(e.textContent!==t)e.textContent=t};
   const view=(n,cents,f)=>{
@@ -2911,12 +2943,10 @@ const TuneStr=(()=>{
     if(mode==='vocal')return vocalFrame(now,r,lv>g);
     if(mode==='guitar'||mode==='bass')return stringFrame(now,r,lv>g);
     if(r){
-      hist.push(r.freq);if(hist.length>3)hist.shift();
-      const f=[...hist].sort((a,c)=>a-c)[hist.length>>1];       /* median of the last 3 readings */
-      const a4=+$('#tnRef').value||440,n=ET.nearestNote(f,a4,SP);
+      const a4=+$('#tnRef').value||440,f=ET.midiToFreq(SMC.update(ET.freqToMidi(r.freq,a4)),a4),n=ET.nearestNote(f,a4,SP);
       lastGood=now;view(n,n.cents,f);msg('');
     }else if(now-lastGood>HOLD_MS){
-      hist=[];
+      hist=[];SMC.reset();
       if(shown&&now-lastGood<holdMs()){$('#tune').classList.add('held');msg('Held')}   /* keep the last note on screen, dimmed */
       else{view(null);msg(lv>g?'Not sure yet…':'Listening…')}
     }
@@ -2943,21 +2973,21 @@ const TuneStr=(()=>{
   const stringFrame=(now,r,loud)=>{
     const t=$('#tune');
     if(r){
-      sHist.push(r.freq);if(sHist.length>3)sHist.shift();
-      const f=[...sHist].sort((a,c)=>a-c)[sHist.length>>1],a4=+$('#tnRef').value||440;
-      const ss=TuneStr.strings(),ns=ET.nearestString(ET.freqToMidi(f,a4),ss);
+      const a4=+$('#tnRef').value||440,mm=SMS.update(ET.freqToMidi(r.freq,a4)),f=ET.midiToFreq(mm,a4);
+      const ss=TuneStr.strings(),ns=ET.nearestString(mm,ss);
       sGood=now;sShown={f,idx:ns.idx,cents:ns.cents,m:ss[ns.idx]};stringView(sShown,false);return}
     if(sShown&&now-sGood<holdMs()){stringView(sShown,true);return}
-    sShown=null;sHist=[];stringView(null);msg(loud?'Not sure yet…':'Pluck a string…');
+    sShown=null;sHist=[];SMS.reset();stringView(null);msg(loud?'Not sure yet…':'Pluck a string…');
   };
   const stringView=(x,held)=>{
     const t=$('#tune');t.classList.toggle('held',!!held);
     if(!x){$('#tnName').textContent='–';$('#tnOct').textContent='';$('#tnHz').textContent='';$('#tnCents').textContent='';$('#tnNeedle').style.opacity='.35';t.classList.remove('ok');TuneStr.draw(-1);return}
-    const m=x.m,c=Math.max(-50,Math.min(50,x.cents)),inTune=Math.abs(x.cents)<=3;
+    const m=x.m,q=Math.round(x.cents/2)*2,c=Math.max(-50,Math.min(50,q)),rc=q;      /* rounded to steps of 2 cents: the needle rests instead of twitching */
+    okState=okState?Math.abs(x.cents)<=4:Math.abs(x.cents)<=2;const inTune=okState;      /* in tune from 2 cents, stays until 4: no flicker at the edge */
     $('#tnName').textContent=ET.noteName(((m%12)+12)%12,SP);$('#tnOct').textContent=Math.floor(m/12)-1;
     $('#tnHz').textContent=x.f.toFixed(1)+' Hz';
     $('#tnNeedle').style.left=(50+c)+'%';$('#tnNeedle').style.opacity=held?'.3':'1';
-    $('#tnCents').textContent=(c>0?'+':'')+Math.round(x.cents)+' cents';
+    $('#tnCents').textContent=(rc>0?'+':'')+rc+' cents';
     t.classList.toggle('ok',inTune&&!held);
     TuneStr.draw(x.idx,inTune&&!held);
     msg(held?'Held':inTune?'In tune':x.cents<0?'Too low. Tighten the string.':'Too high. Loosen the string.');
@@ -2995,7 +3025,7 @@ const TuneStr=(()=>{
   const setAuto=on=>{autoOn=on;SC.reset();$('#tnAuto').classList.toggle('on',on);$('#tnAuto').setAttribute('aria-pressed',on);if(!on)$('#tnDbg').textContent='';try{localStorage.setItem('evotune.auto',on?'1':'0')}catch(e){}};
   $('#tnAuto').onclick=()=>setAuto(!autoOn);
   const setMode=(m,fromAuto)=>{
-    if(m===mode)return;mode=m;VT.release();lastShown=null;sShown=null;sHist=[];if(m==='guitar'||m==='bass')TuneStr.setMode(m);hist=[];view(null);vocalView(null);
+    if(m===mode)return;mode=m;VT.release();lastShown=null;sShown=null;sHist=[];SMS.reset();SMC.reset();if(m==='guitar'||m==='bass')TuneStr.setMode(m);hist=[];view(null);vocalView(null);
     $('#tune').dataset.mode=m;
     document.querySelectorAll('#tnModes button[data-m]').forEach(x=>{const on=x.dataset.m===m;x.classList.toggle('on',on);x.setAttribute('aria-selected',on)});
     if(!fromAuto)try{localStorage.setItem('evotune.mode',m)}catch(e){}
