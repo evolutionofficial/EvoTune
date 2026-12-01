@@ -6,6 +6,7 @@ src/app/01-core.js helpers, preferences, theme, views (show), settings-style bui
 src/app/02-auth.js Google sign-in (Supabase, shared Evo account) or guest
 src/app/03-settings.js  Settings, Account, About, Privacy/Terms, Support
 src/app/5x-tune-*.js    the tuner: audio, strings, chromatic/chord/vocal modes, chord chart
+src/lib/evomic.js  the shared microphone (see docs/EVOMIC.md); the build puts it in front of the app code
 src/app/99-init.js initAuth()
 src/styles/*.css   inlined into www/index.html at build
 src/index.html     markup; CSS marker /*@APP_CSS@*/

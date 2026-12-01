@@ -251,13 +251,10 @@
   if(!autoOn)try{const m=localStorage.getItem('evotune.mode');if(m&&MODE[m])setMode(m)}catch(e){}   /* with Auto on, start neutral (Chromatic) and let the sound decide */
   /* The microphone starts by itself. If the browser blocks it, tapping the screen tries again. iOS also needs a
      touch before audio may run, so the first touch resumes it. */
-  const begin=async()=>{
-    try{await TuneMic.start();await TuneMic.resume()}
-    catch(e){msg(e&&e.name==='NotAllowedError'?'Microphone is blocked. Allow it in the browser or iOS Settings, then tap the screen.':e&&e.message==='nomic'?'This browser has no microphone access.':'No microphone found. Tap the screen to retry.');return false}
-    if(!raf){hist=[];tick()}
-    msg(TuneMic.running?'Listening…':'Tap the screen to start listening.');
-    return true};
-  $('#tune').addEventListener('pointerdown',async()=>{if(!TuneMic.on)await begin();else if(!TuneMic.running){await TuneMic.resume();msg('Listening…')}},{passive:true});
+  const MIC_MSG={recovering:'Reconnecting the microphone…',blocked:'Microphone is blocked. Allow it in the browser or iOS Settings, then tap the screen.',nodevice:'No microphone found. Plug one in, or tap the screen to retry.',unsupported:'This browser has no microphone access.',silent:'The microphone sends no sound. Make sure nothing covers it.'};
+  TuneMic.subscribe(s=>{if(s==='live')msg('Listening…');else if(MIC_MSG[s])msg(MIC_MSG[s])});
+  /* EvoMic brings the microphone back by itself (ended track, suspended audio, background, calls, dead stream) and listens for taps. */
+  const begin=async()=>{await TuneMic.start();if(!raf){hist=[];tick()}};
   $('#tnLib').onclick=()=>settingsOpen();
   begin();
 })();

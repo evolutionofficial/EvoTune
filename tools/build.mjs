@@ -28,7 +28,7 @@ const mods = order.map((f) => {
   return `const __m_${f}=(()=>{\n${src.replace(/^export /gm, '')}\nreturn {${names.join(',')}};\n})();`;   // each module keeps its own scope
 });
 const coreJs = `/* ===== src/core ===== */\n${mods.join('\n')}\nconst ET=Object.assign({},${order.map((f) => '__m_' + f).join(',')});\n`;
-writeFileSync('www/app.js', banner + coreJs + cat('src/app', '.js'));
+writeFileSync('www/app.js', banner + coreJs + cat('src/lib', '.js') + cat('src/app', '.js'));
 console.log('built www/index.html, www/app.js');
 
 // Cache version. The app opens offline-first from the service worker's cache, and a phone only fetches a
