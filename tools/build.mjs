@@ -19,7 +19,7 @@ if (!tpl.includes('/*@APP_CSS@*/')) throw new Error('src/index.html lost its /*@
 writeFileSync('www/index.html', tpl.replace('/*@APP_CSS@*/', () => cat('src/styles', '.css').trimEnd()));
 // src/core is plain ES modules (tested with Vitest). For the browser we strip `export`/`import` and wrap them
 // into one scope that exposes `ET`, placed before the app code.
-const order = ['fft', 'notes', 'pitch', 'vocal', 'tunings', 'source', 'smooth', 'chord', 'scale', 'drum', 'drumprofile'];
+const order = ['fft', 'notes', 'pitch', 'vocal', 'tunings', 'source', 'smooth', 'chord', 'scale', 'drum', 'drumprofile', 'rta'];
 const mods = order.map((f) => {
   let src = readFileSync(`src/core/${f}.js`, 'utf8');
   // `import { a, b } from './x.js'` -> take them from the module x that was bundled earlier

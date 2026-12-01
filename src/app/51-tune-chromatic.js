@@ -12,7 +12,7 @@
   $('#tnMeter').addEventListener('click',()=>{PREF.meter=PREF.meter==='bars'?'needle':'bars';prefSave();applyMeter();if(typeof settingsRender==='function'&&$('#settings').classList.contains('on'))settingsRender()});
   /* vocal looks at the newest 2048 samples only (about 43 ms): quicker for fast singing; clarity is more forgiving */
   const MODE={chromatic:{minHz:40,maxHz:1500,clarity:0.6,refine:true},vocal:{minHz:65,maxHz:1100,clarity:0.5,win:2048},
-    chord:{},drum:{},
+    chord:{},drum:{},rta:{},
     guitar:{minHz:45,maxHz:700,clarity:0.7,refine:true},bass:{minHz:28,maxHz:400,clarity:0.65,refine:true}};   /* guitar/bass: window comes from the lowest string */
   const VT=ET.createVocalTracker({autoLock:false});   /* follows the voice all the time */
   let lastShown=null,lastShownAt=0;
@@ -69,6 +69,7 @@
     if(window.__chartOn)return;                       /* the chart is playing a chord: the mic would only hear that */
     const now=performance.now(),lv=ET.rms(b.subarray(b.length-2048)),g=gate();
     if(mode==='chord'){chordFrame(now,b,lv>g);return}
+    if(mode==='rta'){if(autoOn)setAuto(false);if(window.TuneRta)window.TuneRta.frame(now,b,TuneMic.sampleRate);return}
     if(mode==='drum'){if(autoOn)setAuto(false);if(window.TuneDrum)window.TuneDrum.frame(now,b,TuneMic.sampleRate);return}   /* hits, not steady notes: Drum has its own listener */
     let r=null;
     if(lv>g){const M=MODE[mode],w=M.win||(mode==='chromatic'?4096:TuneStr.window());r=ET.detectPitch(w<b.length?b.subarray(b.length-w):b,TuneMic.sampleRate,M);if(r&&r.clarity<M.clarity)r=null}
@@ -249,7 +250,7 @@
   const setMode=(m,fromAuto)=>{
     if(m!=='vocal'&&window.__chartStop)window.__chartStop();
     if(m===mode)return;mode=m;VT.release();lastShown=null;sShown=null;sHist=[];SMS.reset();SMC.reset();if(m==='chord'){CA.resetChord();chHeld=false;$('#tnChHold').classList.remove('on');$('#tnChHold').textContent='Hold'}if(m==='guitar'||m==='bass')TuneStr.setMode(m);hist=[];view(null);vocalView(null);
-    $('#tune').dataset.mode=m;if(window.TuneDrum)window.TuneDrum.mode(m==='drum');
+    $('#tune').dataset.mode=m;if(window.TuneDrum)window.TuneDrum.mode(m==='drum');if(window.TuneRta)window.TuneRta.mode(m==='rta');
     document.querySelectorAll('#tnModes button[data-m]').forEach(x=>{const on=x.dataset.m===m;x.classList.toggle('on',on);x.setAttribute('aria-selected',on)});
     if(!fromAuto)try{localStorage.setItem('evotune.mode',m)}catch(e){}
   };

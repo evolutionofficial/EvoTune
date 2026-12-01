@@ -768,7 +768,77 @@ function anchorFrom(cls, d, measured) {
 
 return {TABLE,LUG,SIZES,HEADS,TONES,classOf,nominal,pitchAt,toneOf,recommend,anchorFrom};
 })();
-const ET=Object.assign({},__m_fft,__m_notes,__m_pitch,__m_vocal,__m_tunings,__m_source,__m_smooth,__m_chord,__m_scale,__m_drum,__m_drumprofile);
+const __m_rta=(()=>{
+// Real-time analyser maths: a magnitude spectrum -> levels in 1/3-octave bands, the strongest peak, and the display smoothing.
+// Pure functions, no browser APIs (same rule as the rest of src/core).
+//
+// Levels are in dB relative to a full-scale sine (a sine at full scale reads about 0 dB). The phone microphone is not calibrated and
+// rolls off at the bottom, so the numbers are good for comparing (before / after, which band sticks out) and not for absolute level.
+
+// ISO 1/3-octave centre frequencies, 31.5 Hz to 16 kHz.
+const CENTERS = [31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000];
+const NB = CENTERS.length;
+const R = Math.pow(2, 1 / 6);                                   // half a third-octave, as a ratio
+const edges = (i) => [CENTERS[i] / R, CENTERS[i] * R];
+
+// mag: magnitudes of a Hann-windowed block (bins 0..N/2) from a block of N samples; sr: sample rate.
+// -> Float64Array(NB) of dB. Energy of the bins in each band (so a band with more bins does not look louder), scaled so that a
+// steady sine of amplitude A reads 20*log10(A). A band narrower than one bin takes the nearest bin.
+function bandLevels(mag, sr, N) {
+  const out = new Float64Array(NB), hz = sr / N, last = mag.length - 1, scale = N / 4;
+  for (let i = 0; i < NB; i++) {
+    const [lo, hi] = edges(i);
+    let k0 = Math.ceil(lo / hz), k1 = Math.floor(hi / hz), e = 0;
+    if (k1 < k0) { k0 = k1 = Math.max(1, Math.min(last, Math.round(CENTERS[i] / hz))); }
+    k0 = Math.max(1, k0); k1 = Math.min(last, k1);
+    for (let k = k0; k <= k1; k++) e += mag[k] * mag[k];
+    out[i] = 20 * Math.log10(Math.sqrt(e / 1.5) / scale + 1e-9);
+  }
+  return out;
+}
+
+// The strongest peak between lo and hi Hz, placed with a parabola through the log magnitudes (a fraction of a bin).
+// -> { freq, db } or null when there is nothing but silence there.
+function peak(mag, sr, N, lo = 40, hi = 16000) {
+  const hz = sr / N, last = mag.length - 2;
+  const k0 = Math.max(2, Math.floor(lo / hz)), k1 = Math.min(last, Math.ceil(hi / hz));
+  let bk = -1, bm = 0;
+  for (let k = k0; k <= k1; k++) if (mag[k] > bm && mag[k] >= mag[k - 1] && mag[k] >= mag[k + 1]) { bm = mag[k]; bk = k; }
+  if (bk < 0) return null;
+  const a = Math.log(mag[bk - 1] + 1e-30), b = Math.log(mag[bk] + 1e-30), c = Math.log(mag[bk + 1] + 1e-30), d = a - 2 * b + c;
+  const delta = d < 0 ? Math.max(-1, Math.min(1, 0.5 * (a - c) / d)) : 0;
+  return { freq: (bk + delta) * hz, db: 20 * Math.log10(bm / (N / 4) + 1e-9) };
+}
+
+// Smoothing for the bars and the peak-hold marks. push(db, nowMs) -> { bars, peaks } (dB per band).
+//   bars  rise at once and fall at fallDb dB per second, so a short sound is still readable
+//   peaks stay where the bar was highest for holdMs, then fall at peakFall dB per second
+//   freeze(true) keeps the last picture until freeze(false); reset() clears the held peaks
+function createRta(opts = {}) {
+  const o = Object.assign({ fallDb: 24, holdMs: 1500, peakFall: 12, floorDb: -100 }, opts);
+  const bars = new Float64Array(NB).fill(o.floorDb), peaks = new Float64Array(NB).fill(o.floorDb), t = new Float64Array(NB);
+  let last = null, frozen = false;
+  return {
+    push(db, now) {
+      if (frozen) return { bars, peaks };
+      const dt = last == null ? 0 : Math.max(0, (now - last) / 1000); last = now;
+      for (let i = 0; i < NB; i++) {
+        const v = Math.max(o.floorDb, db[i]);
+        bars[i] = v >= bars[i] ? v : Math.max(v, bars[i] - o.fallDb * dt);
+        if (bars[i] >= peaks[i]) { peaks[i] = bars[i]; t[i] = now; }
+        else if (now - t[i] > o.holdMs) peaks[i] = Math.max(bars[i], peaks[i] - o.peakFall * dt);
+      }
+      return { bars, peaks };
+    },
+    freeze(f) { frozen = !!f; if (!frozen) last = null; },
+    get frozen() { return frozen; },
+    reset() { peaks.set(bars); t.fill(0); },
+  };
+}
+
+return {CENTERS,NB,edges,bandLevels,peak,createRta};
+})();
+const ET=Object.assign({},__m_fft,__m_notes,__m_pitch,__m_vocal,__m_tunings,__m_source,__m_smooth,__m_chord,__m_scale,__m_drum,__m_drumprofile,__m_rta);
 /* ===== src/lib/evomic.js ===== */
 /* EvoMic: one dependable microphone for every Evo app.
    Plain script, no dependencies: copy this single file into any app (it defines the global `EvoMic`).
@@ -1129,7 +1199,7 @@ const TuneStr=(()=>{
   $('#tnMeter').addEventListener('click',()=>{PREF.meter=PREF.meter==='bars'?'needle':'bars';prefSave();applyMeter();if(typeof settingsRender==='function'&&$('#settings').classList.contains('on'))settingsRender()});
   /* vocal looks at the newest 2048 samples only (about 43 ms): quicker for fast singing; clarity is more forgiving */
   const MODE={chromatic:{minHz:40,maxHz:1500,clarity:0.6,refine:true},vocal:{minHz:65,maxHz:1100,clarity:0.5,win:2048},
-    chord:{},drum:{},
+    chord:{},drum:{},rta:{},
     guitar:{minHz:45,maxHz:700,clarity:0.7,refine:true},bass:{minHz:28,maxHz:400,clarity:0.65,refine:true}};   /* guitar/bass: window comes from the lowest string */
   const VT=ET.createVocalTracker({autoLock:false});   /* follows the voice all the time */
   let lastShown=null,lastShownAt=0;
@@ -1186,6 +1256,7 @@ const TuneStr=(()=>{
     if(window.__chartOn)return;                       /* the chart is playing a chord: the mic would only hear that */
     const now=performance.now(),lv=ET.rms(b.subarray(b.length-2048)),g=gate();
     if(mode==='chord'){chordFrame(now,b,lv>g);return}
+    if(mode==='rta'){if(autoOn)setAuto(false);if(window.TuneRta)window.TuneRta.frame(now,b,TuneMic.sampleRate);return}
     if(mode==='drum'){if(autoOn)setAuto(false);if(window.TuneDrum)window.TuneDrum.frame(now,b,TuneMic.sampleRate);return}   /* hits, not steady notes: Drum has its own listener */
     let r=null;
     if(lv>g){const M=MODE[mode],w=M.win||(mode==='chromatic'?4096:TuneStr.window());r=ET.detectPitch(w<b.length?b.subarray(b.length-w):b,TuneMic.sampleRate,M);if(r&&r.clarity<M.clarity)r=null}
@@ -1366,7 +1437,7 @@ const TuneStr=(()=>{
   const setMode=(m,fromAuto)=>{
     if(m!=='vocal'&&window.__chartStop)window.__chartStop();
     if(m===mode)return;mode=m;VT.release();lastShown=null;sShown=null;sHist=[];SMS.reset();SMC.reset();if(m==='chord'){CA.resetChord();chHeld=false;$('#tnChHold').classList.remove('on');$('#tnChHold').textContent='Hold'}if(m==='guitar'||m==='bass')TuneStr.setMode(m);hist=[];view(null);vocalView(null);
-    $('#tune').dataset.mode=m;if(window.TuneDrum)window.TuneDrum.mode(m==='drum');
+    $('#tune').dataset.mode=m;if(window.TuneDrum)window.TuneDrum.mode(m==='drum');if(window.TuneRta)window.TuneRta.mode(m==='rta');
     document.querySelectorAll('#tnModes button[data-m]').forEach(x=>{const on=x.dataset.m===m;x.classList.toggle('on',on);x.setAttribute('aria-selected',on)});
     if(!fromAuto)try{localStorage.setItem('evotune.mode',m)}catch(e){}
   };
@@ -1875,6 +1946,52 @@ window.TuneDrum=(()=>{
   const api={frame,mode,state:S,target,analyze:()=>last};
   if($('#tune').dataset.mode==='drum')mode(true);                          /* the saved mode may already be Drum */
   return api;
+})();
+/* ===== src/app/55-tune-rta.js ===== */
+/* EvoTune: RTA mode. A real-time analyser: 28 third-octave bars (31 Hz to 16 kHz) with peak-hold marks, and the strongest frequency
+   as Hz and note. Freeze keeps the picture to compare before and after an EQ change; Reset peaks clears the marks.
+   The phone microphone is not calibrated, so levels are for comparing. Maths is src/core/rta.js; this file is the screen. */
+window.TuneRta=(()=>{
+  const $=s=>document.querySelector(s),N=16384,NBAND=ET.NB,TOP=-10,BOT=-90;
+  const bars=$('#tnRtaBox .rtaB'),pks=$('#tnRtaBox .rtaP');
+  bars.innerHTML='<b><i></i></b>'.repeat(NBAND);pks.innerHTML='<u></u>'.repeat(NBAND);
+  const bi=[...bars.querySelectorAll('b')],ii=bi.map(b=>b.firstChild),pu=[...pks.querySelectorAll('u')];
+  const R=ET.createRta(),hann=new Float64Array(N),re=new Float64Array(N),im=new Float64Array(N),mag=new Float64Array(N/2+1);
+  for(let i=0;i<N;i++)hann[i]=0.5-0.5*Math.cos(2*Math.PI*i/(N-1));
+  let on=false,tFrame=0,tRead=0,topBand=-1;
+  const pct=db=>Math.max(0,Math.min(100,(db-BOT)/(TOP-BOT)*100));
+  const SPf=()=>window.__tuneSP?window.__tuneSP():{mode:'sharp'};
+  const sg=c=>(c>0?'+':c<0?'−':'')+Math.abs(c);
+  const hz=f=>f>=1000?(f/1000).toFixed(2)+' kHz':Math.round(f)+' Hz';
+  const draw=o=>{
+    for(let i=0;i<NBAND;i++){ii[i].style.height=pct(o.bars[i]).toFixed(1)+'%';pu[i].style.setProperty('--p',pct(o.peaks[i]).toFixed(1)+'%')}
+  };
+  const readout=p=>{
+    const f=$('#tnRtaF'),n=$('#tnRtaN');
+    if(!p||p.db<-75){f.textContent='–';n.textContent='';mark(-1);return}
+    const a4=+$('#tnRef').value||440,nn=ET.nearestNote(p.freq,a4,SPf());
+    f.textContent=hz(p.freq);n.textContent=nn.name+nn.octave+' '+sg(Math.round(nn.cents))+'¢ · '+Math.round(p.db)+' dB';
+    mark(bandIndex(p.freq));
+  };
+  const bandIndex=f=>{let b=-1;for(let i=0;i<NBAND;i++){const e=ET.edges(i);if(f>=e[0]&&f<e[1]){b=i;break}}return b};
+  const mark=i=>{if(i===topBand)return;if(topBand>=0)bi[topBand].classList.remove('top');if(i>=0)bi[i].classList.add('top');topBand=i};
+  const frame=(now,b,sr)=>{
+    if(!on||R.frozen||now-tFrame<40)return;tFrame=now;
+    const off=b.length-N;
+    for(let i=0;i<N;i++)re[i]=b[off+i]*hann[i];im.fill(0);
+    ET.fft(re,im,false);
+    for(let k=0;k<=N/2;k++)mag[k]=Math.hypot(re[k],im[k]);
+    draw(R.push(ET.bandLevels(mag,sr,N),now));
+    if(now-tRead>150){tRead=now;readout(ET.peak(mag,sr,N))}                  /* the number is read a few times a second, so it can be read */
+  };
+  const mode=m=>{
+    on=!!m;
+    if(on){R.freeze(false);R.reset();$('#tnRtaFz').classList.remove('on');$('#tnRtaFz').setAttribute('aria-pressed','false');mark(-1);$('#tnRtaF').textContent='–';$('#tnRtaN').textContent=''}
+  };
+  $('#tnRtaFz').onclick=()=>{const f=!R.frozen;R.freeze(f);$('#tnRtaFz').classList.toggle('on',f);$('#tnRtaFz').setAttribute('aria-pressed',f);$('#tnRtaFz').textContent=f?'Frozen':'Freeze'};
+  $('#tnRtaRs').onclick=()=>{R.reset()};
+  if($('#tune').dataset.mode==='rta')mode(true);
+  return {frame,mode,state:R};
 })();
 /* ===== src/app/99-init.js ===== */
 initAuth();

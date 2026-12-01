@@ -267,3 +267,24 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
 .prRs{margin-left:8px;border:0;background:none;color:var(--acc);font:600 12px/1 inherit;text-decoration:underline}
 .prNote{font-size:12px;color:var(--mut);line-height:1.4}
 #tnPrGo:disabled{opacity:.45}
+
+/* RTA mode: 28 third-octave bars with peak-hold marks */
+#tnRta{display:none;flex-direction:column;align-items:center;gap:12px;width:100%;max-width:440px}
+#tune[data-mode=rta] #tnRta{display:flex}
+#tune[data-mode=rta] #tnBody>:not(#tnRta):not(#tnMsg){display:none!important}
+#tnRtaPk{display:flex;align-items:baseline;justify-content:center;gap:10px;min-height:44px}
+#tnRtaPk small{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
+#tnRtaF{font-size:34px;line-height:1.1;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+#tnRtaN{font-size:16px;color:var(--mut);font-variant-numeric:tabular-nums}
+#tnRtaBox{position:relative;width:min(94vw,420px);height:220px}
+#tnRtaBox .rtaB,#tnRtaBox .rtaP{position:absolute;inset:0;display:flex;gap:2px;align-items:stretch}
+#tnRtaBox .rtaB b{flex:1;position:relative;border-radius:3px;background:rgba(240,160,75,.08);overflow:hidden}
+#tnRtaBox .rtaB i{position:absolute;left:0;right:0;bottom:0;height:0;background:var(--acc);opacity:.75;border-radius:2px}
+#tnRtaBox .rtaB b.top i{background:#ff9a2e;opacity:1;box-shadow:0 0 10px #ff9a2e}
+#tnRtaBox .rtaP{pointer-events:none}
+#tnRtaBox .rtaP u{flex:1;position:relative;text-decoration:none}
+#tnRtaBox .rtaP u::after{content:'';position:absolute;left:0;right:0;bottom:var(--p,0%);height:2px;background:var(--fg);opacity:.85}
+#tnRtaX{display:flex;justify-content:space-between;width:min(94vw,420px);font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
+#tnRtaFz,#tnRtaRs{background:var(--card);color:var(--fg);border:1px solid var(--ln)}
+#tnRtaFz.on{background:var(--acc);color:var(--bg);border-color:var(--acc)}
+#tnRtaHint{font-size:12px;color:var(--mut);text-align:center;max-width:34ch;line-height:1.4}
