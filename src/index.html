@@ -40,7 +40,7 @@
       <div id="tnKey"></div>
     </div>
     <div id="tnPiano" aria-label="Chord family chart">
-      <div class="pTop"><button id="tnKeyBtn" class="pill alt" type="button" aria-haspopup="dialog">Do = C</button><span class="pHint">Tap to play · hold a chord to change it</span></div>
+      <div class="pTop"><button id="tnKeyBtn" class="pill alt" type="button" aria-haspopup="dialog">Do = C</button><button id="tnSndBtn" class="pill alt" type="button" aria-haspopup="dialog">Organ</button><span class="pHint">Tap to play · hold a chord to change it</span></div>
       <div id="tnPb" class="pRow pBlack"></div>
       <div id="tnPw" class="pRow pWhite"></div>
     </div>
@@ -60,6 +60,12 @@
     <h3>Do = ?</h3>
     <div class="shGrid k4" id="tnKL"></div>
     <button id="tnKX" class="pill" type="button">Done</button>
+  </div>
+  <div id="tnSBg" class="shBg" hidden></div>
+  <div id="tnS" class="sh" role="dialog" aria-label="Chart sound" hidden>
+    <h3>Chart sound</h3>
+    <div class="shGrid k2" id="tnSL"></div>
+    <button id="tnSX" class="pill" type="button">Done</button>
   </div>
   <div id="tnQBg" class="shBg" hidden></div>
   <div id="tnQ" class="sh" role="dialog" aria-label="Chord type" hidden>

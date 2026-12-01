@@ -856,9 +856,9 @@ html[data-lite] #dTop{background:rgba(21,17,14,.88)!important}
 /* Chord family chart (Vocal tab) */
 #tnPiano{display:none;width:100%;max-width:440px;flex-direction:column;gap:8px;margin-top:6px}
 #tune[data-mode=vocal] #tnPiano{display:flex}
-#tnPiano .pTop{display:flex;align-items:center;justify-content:space-between;gap:10px}
-#tnKeyBtn{background:var(--card);color:var(--fg);border:1px solid var(--ln);white-space:nowrap}
-#tnPiano .pHint{font-size:12px;color:var(--mut);text-align:right}
+#tnPiano .pTop{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#tnKeyBtn,#tnSndBtn{background:var(--card);color:var(--fg);border:1px solid var(--ln);white-space:nowrap}
+#tnPiano .pHint{font-size:12px;color:var(--mut);flex:1 1 100%;order:3}
 #tnPiano .pRow{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
 #tnPiano .k{height:64px;border-radius:12px;border:0;font:600 clamp(15px,4.6vw,19px)/1 inherit;letter-spacing:-.01em;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transition:transform .08s,background .12s,color .12s}
 #tnPiano .pWhite .k{height:78px;background:#f4ede4;color:#d9731a}
@@ -901,7 +901,7 @@ html[data-lite] #dTop{background:rgba(21,17,14,.88)!important}
       <div id="tnKey"></div>
     </div>
     <div id="tnPiano" aria-label="Chord family chart">
-      <div class="pTop"><button id="tnKeyBtn" class="pill alt" type="button" aria-haspopup="dialog">Do = C</button><span class="pHint">Tap to play · hold a chord to change it</span></div>
+      <div class="pTop"><button id="tnKeyBtn" class="pill alt" type="button" aria-haspopup="dialog">Do = C</button><button id="tnSndBtn" class="pill alt" type="button" aria-haspopup="dialog">Organ</button><span class="pHint">Tap to play · hold a chord to change it</span></div>
       <div id="tnPb" class="pRow pBlack"></div>
       <div id="tnPw" class="pRow pWhite"></div>
     </div>
@@ -921,6 +921,12 @@ html[data-lite] #dTop{background:rgba(21,17,14,.88)!important}
     <h3>Do = ?</h3>
     <div class="shGrid k4" id="tnKL"></div>
     <button id="tnKX" class="pill" type="button">Done</button>
+  </div>
+  <div id="tnSBg" class="shBg" hidden></div>
+  <div id="tnS" class="sh" role="dialog" aria-label="Chart sound" hidden>
+    <h3>Chart sound</h3>
+    <div class="shGrid k2" id="tnSL"></div>
+    <button id="tnSX" class="pill" type="button">Done</button>
   </div>
   <div id="tnQBg" class="shBg" hidden></div>
   <div id="tnQ" class="sh" role="dialog" aria-label="Chord type" hidden>

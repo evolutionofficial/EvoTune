@@ -94,9 +94,9 @@
 /* Chord family chart (Vocal tab) */
 #tnPiano{display:none;width:100%;max-width:440px;flex-direction:column;gap:8px;margin-top:6px}
 #tune[data-mode=vocal] #tnPiano{display:flex}
-#tnPiano .pTop{display:flex;align-items:center;justify-content:space-between;gap:10px}
-#tnKeyBtn{background:var(--card);color:var(--fg);border:1px solid var(--ln);white-space:nowrap}
-#tnPiano .pHint{font-size:12px;color:var(--mut);text-align:right}
+#tnPiano .pTop{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#tnKeyBtn,#tnSndBtn{background:var(--card);color:var(--fg);border:1px solid var(--ln);white-space:nowrap}
+#tnPiano .pHint{font-size:12px;color:var(--mut);flex:1 1 100%;order:3}
 #tnPiano .pRow{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
 #tnPiano .k{height:64px;border-radius:12px;border:0;font:600 clamp(15px,4.6vw,19px)/1 inherit;letter-spacing:-.01em;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transition:transform .08s,background .12s,color .12s}
 #tnPiano .pWhite .k{height:78px;background:#f4ede4;color:#d9731a}

@@ -1,4 +1,4 @@
-const V='evotune-app-3-edf6000e',F='evobeat-fonts';
+const V='evotune-app-3-dbddd6ab',F='evobeat-fonts';
 const TUTIMG=['g_home','g_add','g_edit2','g_play','g_queue','g_temp','g_prefs','g_gear'].flatMap(n=>['id','en'].map(l=>'man/'+n+'_'+l+'.webp'));
 const SHELL=['./','app.js','manifest.webmanifest','config.js','cloud.js','legal.js','tutorial.js',...TUTIMG,'vendor/supabase.js','icon-192.png','icon-512.png','apple-touch-icon.png'];
 /* v167: Safari refuses a page the service worker answers with a redirected response ("Response served by service worker has
@@ -21,6 +21,8 @@ self.addEventListener('fetch',e=>{
     if(u.pathname.endsWith('/config.js')){
       /* runtime config: from this version's cache (refreshed by every new service worker), network only if missing */
       e.respondWith(caches.match(r).then(m=>m||fetch(r).then(x=>{if(x.ok&&x.type==='basic'){const y=x.clone();caches.open(V).then(c=>c.put(r,y))}return x})));return}
+    if(u.pathname.indexOf('/sounds/')===0){ /* chord chart sound banks: big, never change, so saved once for offline use (kept across app versions) */
+      e.respondWith(caches.open('evotune-sounds').then(c=>c.match(r).then(m=>m||fetch(r).then(x=>{if(x.ok&&x.type==='basic')c.put(r,x.clone());return x}))));return}
     e.respondWith(caches.match(r).then(m=>m?clean(m):fetch(r)));return}
   if(u.hostname==='fonts.googleapis.com'||u.hostname==='fonts.gstatic.com'){
     /* fonts: saved copy first. Never saved yet + weak signal: give up after 3 s (the font stylesheet blocks the first paint),
