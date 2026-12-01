@@ -459,17 +459,14 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
 #tnStr button.pl{box-shadow:0 0 0 2px var(--acc)}
 
 /* Drum mode */
-#tnDrumTop,#tnDrumTg,#tnLugs{display:none;flex-direction:column;align-items:center;gap:10px;width:100%;max-width:440px}
-#tune[data-mode=drum] #tnDrumTop,#tune[data-mode=drum] #tnDrumTg{display:flex}
+#tnKitPick,#tnDrumTop,#tnDrumTg,#tnLugs{display:none;flex-direction:column;align-items:center;gap:10px;width:100%;max-width:440px}
+#tune[data-mode=drum][data-dscreen=pick] #tnKitPick{display:flex}
+#tune[data-mode=drum][data-dscreen=drum] #tnDrumTop,#tune[data-mode=drum][data-dscreen=drum] #tnDrumTg{display:flex}
+#tune[data-mode=drum][data-dscreen=pick] #tnNote,#tune[data-mode=drum][data-dscreen=pick] #tnHz,#tune[data-mode=drum][data-dscreen=pick] #tnMeter,#tune[data-mode=drum][data-dscreen=pick] #tnCents{display:none}
+#tune[data-mode=drum][data-view=lugs] #tnNote,#tune[data-mode=drum][data-view=lugs] #tnHz,#tune[data-mode=drum][data-view=lugs] #tnMeter,#tune[data-mode=drum][data-view=lugs] #tnCents,#tune[data-mode=drum][data-view=lugs] #tnDHist,#tune[data-mode=drum][data-view=lugs] #tnDPk{display:none}
 #tune[data-mode=drum][data-view=lugs] #tnLugs{display:flex}
-#tune[data-mode=drum][data-view=lugs] #tnNote,#tune[data-mode=drum][data-view=lugs] #tnHz,#tune[data-mode=drum][data-view=lugs] #tnMeter,#tune[data-mode=drum][data-view=lugs] #tnCents,#tune[data-mode=drum][data-view=lugs] #tnDPiano,#tune[data-mode=drum][data-view=lugs] #tnDHist,#tune[data-mode=drum][data-view=lugs] #tnDPk{display:none}
-#tune[data-mode=drum] #tnBody{gap:10px}
-#tune[data-mode=drum] #tnName{font-size:min(24vw,112px,14dvh)}
-#tune[data-mode=drum] #tnMeter{width:min(66vw,270px)}
-#tnDrums{display:flex;gap:5px;width:100%}
-#tnDrums button{flex:1 1 0;min-width:0;padding:10px 2px;border-radius:999px;border:1px solid var(--ln);background:var(--card);color:var(--mut);font:600 14px/1 inherit;white-space:nowrap}
-#tnDrums button.on{background:var(--acc);border-color:var(--acc);color:var(--bg)}
-.dRow{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+#tune[data-mode=drum] #tnName{font-size:min(20vw,92px,11dvh)}
+#tune[data-mode=drum] #tnMeter{width:min(60vw,250px)}
 .dSeg{display:flex;border:1px solid var(--ln);border-radius:999px;overflow:hidden}
 .dSeg button{padding:8px 12px;border:0;background:transparent;color:var(--mut);font:600 13px/1 inherit}
 .dSeg button.on{background:var(--acc);color:var(--bg)}
@@ -485,15 +482,6 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
 #tnFree.on{background:var(--acc);color:var(--bg);border-color:var(--acc)}
 #tnKit{display:none;max-width:42vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #tune[data-mode=drum] #tnKit{display:inline-flex;align-items:center}
-#tnDPiano{position:relative;display:flex;width:100%;height:92px;touch-action:manipulation;-webkit-user-select:none;user-select:none}
-#tnDPiano button{padding:0;font-family:inherit}
-#tnDPiano .w{position:relative;flex:1 1 0;min-width:0;border:1px solid rgba(0,0,0,.28);border-radius:0 0 6px 6px;background:#f4ede4;color:#a3541a;font:600 9px/1 inherit;display:flex;align-items:flex-end;justify-content:center;padding-bottom:4px}
-#tnDPiano .b{position:absolute;top:0;height:56px;z-index:2;transform:translateX(-50%);border:0;border-radius:0 0 4px 4px;background:#2a2623}
-#tnDPiano .w.tg{background:var(--acc);color:#fff}
-#tnDPiano .b.tg{background:var(--acc)}
-#tnDPiano .dt::after{content:'';position:absolute;left:50%;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:#2f6bff;box-shadow:0 0 0 2px #fff}
-#tnDPiano .w.dt::after{bottom:20px}
-#tnDPiano .b.dt::after{bottom:8px}
 #tnDHist,#tnDPk{font-size:12px;color:var(--mut);text-align:center;font-variant-numeric:tabular-nums;min-height:1em}
 #tnDPk{opacity:.8}
 /* lugs */
@@ -517,6 +505,28 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
 .kRow .kD{min-width:48px;padding:0 10px;border-radius:12px;border:1px solid var(--ln);background:var(--bg);color:var(--mut);font:600 14px/1 inherit}
 .kitNew{display:flex;gap:8px}
 .kitNew input{flex:1;min-width:0;padding:10px 12px;border-radius:12px;border:1px solid var(--ln);background:var(--bg);color:var(--fg);font:600 16px/1 inherit}
+
+/* Drum mode: the kit picture is the picker, then the chosen drum is drawn at the top */
+#tnKitImg{position:relative;width:min(100%,460px);aspect-ratio:786/556}
+#tnKitImg>img,#tnDImg{display:block;width:100%;height:100%;object-fit:contain;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;pointer-events:none}
+#tnKitImg .hs{position:absolute;transform:translate(-50%,-50%);aspect-ratio:1;border-radius:50%;border:0;background:rgba(240,160,75,.0);color:var(--fg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:0;touch-action:manipulation;transition:background .15s}
+#tnKitImg .hs[data-d=kick]{aspect-ratio:1.5;border-radius:40%}
+#tnKitImg .hs b{font:700 clamp(10px,3vw,14px)/1 inherit;white-space:nowrap;padding:3px 7px;border-radius:999px;background:rgba(21,17,14,.82)}
+#tnKitImg .hs small{font:600 clamp(10px,3vw,13px)/1 inherit;color:var(--acc);background:rgba(21,17,14,.82);padding:2px 6px;border-radius:999px;min-height:1em}
+#tnKitImg .hs small:empty{display:none}
+#tnKitImg .hs:active{background:rgba(240,160,75,.45)}
+#tnKitHint{font-size:14px;color:var(--mut);text-align:center}
+.dHead{display:flex;align-items:center;gap:10px;width:100%}
+.dHead #tnDBack{background:var(--card);color:var(--fg);border:1px solid var(--ln);min-height:40px;padding:0 12px;white-space:nowrap}
+.dHead b{flex:1;font-size:20px;letter-spacing:-.01em}
+#tnDStage{position:relative;width:min(100%,340px,calc(26dvh*var(--ar,1.5)));aspect-ratio:var(--ar,1.5)}
+#tnDStage>*{position:absolute;inset:0}
+#tnDSvg{width:100%;height:100%;overflow:visible}
+#tnDFill{fill:var(--acc);opacity:0}
+#tnDFill.on{animation:headHit 1.6s ease-out forwards}
+#tnDSvg.on{filter:drop-shadow(0 0 10px rgba(255,154,46,.55))}
+@keyframes headHit{0%{opacity:.9}100%{opacity:.42}}
+@media(prefers-reduced-motion:reduce){#tnDFill.on{animation:none;opacity:.6}}
 </style>
 </head>
 <body>
@@ -525,9 +535,19 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
   <div class="hd"><h1><span class="wm"><span>Evo<i>Tune</i></span><small class="by">Evolution Digital Studio</small></span></h1><button class="ic" id="tnLib" type="button" aria-label="Settings">☰</button></div>
   <div id="tnModes" role="tablist" aria-label="Mode"><button id="tnAuto" class="auto on" type="button" aria-pressed="true">Auto</button><button data-m="chromatic" class="on" type="button">Chromatic</button><button data-m="vocal" type="button">Vocal</button><button data-m="guitar" type="button">Guitar</button><button data-m="bass" type="button">Bass</button><button data-m="drum" type="button">Drum</button><button data-m="chord" type="button">Chord</button></div>
   <div id="tnBody">
+    <div id="tnKitPick">
+      <div id="tnKitImg"><img src="img/drum-kit.webp" alt="Drum kit" width="786" height="556" draggable="false">
+        <button type="button" class="hs" data-d="tom1" style="left:40.6%;top:40.9%;width:14.5%"><b>Tom 1</b><small></small></button>
+        <button type="button" class="hs" data-d="tom2" style="left:58.2%;top:40.9%;width:14.5%"><b>Tom 2</b><small></small></button>
+        <button type="button" class="hs" data-d="floor" style="left:24.2%;top:60.3%;width:19.8%"><b>Floor</b><small></small></button>
+        <button type="button" class="hs" data-d="snare" style="left:69.6%;top:63.6%;width:16.4%"><b>Snare</b><small></small></button>
+        <button type="button" class="hs" data-d="kick" style="left:48.6%;top:68.9%;width:22.9%"><b>Kick</b><small></small></button>
+      </div>
+      <div id="tnKitHint">Tap a drum to tune it</div>
+    </div>
     <div id="tnDrumTop">
-      <div id="tnDrums" role="tablist" aria-label="Drum"></div>
-      <div class="dRow"><div class="dSeg" id="tnHead" role="group" aria-label="Head"><button data-h="top" class="on" type="button">Top head</button><button data-h="bottom" type="button">Bottom head</button></div><div class="dSeg" id="tnView" role="group" aria-label="View"><button data-v="tune" class="on" type="button">Tune</button><button data-v="lugs" type="button">Lugs</button></div></div>
+      <div class="dHead"><button id="tnDBack" class="pill alt" type="button" aria-label="Back to the kit">‹ Kit</button><b id="tnDName">Snare</b><div class="dSeg" id="tnView" role="group" aria-label="View"><button data-v="tune" class="on" type="button">Tune</button><button data-v="lugs" type="button">Lugs</button></div></div>
+      <div id="tnDStage"><svg id="tnDSvg" aria-hidden="true"><ellipse id="tnDFill"/></svg><img id="tnDImg" alt="" draggable="false"></div>
     </div>
     <div id="tnNote" aria-live="polite"><b id="tnName">–</b><sup id="tnOct"></sup></div>
     <div id="tnConf" aria-label="Confidence"></div>
@@ -537,7 +557,6 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
     <div id="tnDrumTg">
       <div class="dTg"><div class="dTgL"><small>Target</small><b id="tnTgN">A4</b><span id="tnTgH"></span></div><div class="dBtns"><button id="tnTgDn" type="button" aria-label="Target down one semitone">−</button><button id="tnTgUp" type="button" aria-label="Target up one semitone">+</button></div></div>
       <div class="dBtns2"><button id="tnTgSet" class="pill alt" type="button">Use last hit</button><button id="tnFree" class="pill alt" type="button" aria-pressed="false">Free</button></div>
-      <div id="tnDPiano" aria-label="Tap a key to choose the target note"></div>
       <div id="tnDHist"></div>
       <div id="tnDPk"></div>
     </div>

@@ -1551,10 +1551,10 @@ const TuneStr=(()=>{
   window.__pluck=pluck;
 })();
 /* ===== src/app/54-tune-drum.js ===== */
-/* EvoTune: Drum mode. Pick a drum (Snare, Tom 1, Tom 2, Floor, Kick), hit it, and the tuner reads the note the head rings at and shows how far
+/* EvoTune: Drum mode. Tap a drum on the kit picture (Snare, Tom 1, Tom 2, Floor, Kick), its own drawing opens, hit it, and the tuner reads the note the head rings at and shows how far
    that is from the drummer's own target note for that drum. Every drummer likes different notes, so the target is theirs to choose:
-   tap a piano key, step it up or down, or press "Use last hit" after the drum sounds right. Targets are kept per drum and per head
-   (top / bottom) inside a named kit, and kits are saved on this device. The Lugs view measures lug by lug and shows how even the head is.
+   step it up or down with + and −, or press "Use last hit" after the drum sounds right. Targets are kept per drum
+   inside a named kit, and kits are saved on this device. The Lugs view measures lug by lug and shows how even the head is.
    Detection (hit tracker + peak finder) is src/core/drum.js; this file is the screen. */
 window.TuneDrum=(()=>{
   const $=s=>document.querySelector(s),KEY='evotune.drum',D=ET.DRUMS,TOL=10;      /* in tune = within 10 cents of the target */
@@ -1563,7 +1563,7 @@ window.TuneDrum=(()=>{
   try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j&&typeof j==='object')Object.assign(S,j)}catch(e){}
   const fix=()=>{
     if(!D.some(d=>d.id===S.drum))S.drum='snare';
-    if(S.head!=='bottom')S.head='top';
+    S.head='top';
     if(S.view!=='lugs')S.view='tune';
     S.free=!!S.free;
     if(!S.kits||typeof S.kits!=='object'||Array.isArray(S.kits))S.kits={};
@@ -1572,8 +1572,9 @@ window.TuneDrum=(()=>{
     if(!S.kits[S.kit])S.kit=Object.keys(S.kits)[0];
   };fix();
   const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
-  const dr=()=>D.find(d=>d.id===S.drum),kit=()=>S.kits[S.kit],tk=()=>S.drum+'.'+S.head;
-  const target=()=>{const v=kit().t[tk()];return typeof v==='number'&&isFinite(v)?v:dr().def};
+  const dr=()=>D.find(d=>d.id===S.drum),kit=()=>S.kits[S.kit],tk=()=>S.drum+'.top';
+  const tgtOf=id=>{const v=kit().t[id+'.top'];return typeof v==='number'&&isFinite(v)?v:D.find(d=>d.id===id).def};
+  const target=()=>tgtOf(S.drum);
   const lugN=()=>{const v=kit().l[tk()];return v>=4&&v<=12?v:dr().lugs};
   const a4=()=>+$('#tnRef').value||440;
   const SPf=()=>window.__tuneSP?window.__tuneSP():{mode:'sharp'};
@@ -1581,41 +1582,33 @@ window.TuneDrum=(()=>{
   const sg=c=>(c>0?'+':c<0?'−':'')+Math.abs(c);                           /* signed, with a real minus sign */
   const tLabel=m=>{const c=Math.round((m-Math.round(m))*100);return nm(m)+(c?' '+sg(c)+'¢':'')};
   const msg=t=>{const e=$('#tnMsg');if(e.textContent!==t)e.textContent=t};
-  let on=false,tracker=null,last=null,hist=[];
+  /* the drawings (www/img) and where each drum's top head is inside its picture: ellipse centre and radii in the picture's own pixels */
+  const ART={snare:{img:'drum-snare',w:1774,h:887,e:[893,157,636,62]},tom1:{img:'drum-tom1',w:1536,h:1024,e:[778,160,418,50]},tom2:{img:'drum-tom2',w:1536,h:1024,e:[790,160,520,62]},
+    floor:{img:'drum-floor',w:1312,h:1199,e:[655,96,346,52]},kick:{img:'drum-kick',w:1536,h:1024,e:[895,500,292,388]}};
+  let on=false,tracker=null,last=null,hist=[],screen='pick';
   const LG={};                                                              /* lug measurements this session, per drum + head */
   const lg=()=>LG[tk()]||(LG[tk()]={f:[],cur:0});
 
   /* ---------- drum chips, head and view switches ---------- */
   const drawTop=()=>{
-    $('#tnDrums').innerHTML=D.map(d=>'<button type="button" role="tab" data-d="'+d.id+'" aria-selected="'+(d.id===S.drum)+'" class="'+(d.id===S.drum?'on':'')+'">'+d.name+'</button>').join('');
-    document.querySelectorAll('#tnHead button').forEach(b=>b.classList.toggle('on',b.dataset.h===S.head));
+    const t=$('#tune'),A=ART[S.drum],img=$('#tnDImg');
+    t.dataset.dscreen=screen;t.dataset.view=S.view;
     document.querySelectorAll('#tnView button').forEach(b=>b.classList.toggle('on',b.dataset.v===S.view));
-    $('#tune').dataset.view=S.view;
+    document.querySelectorAll('#tnKitImg .hs').forEach(b=>{b.querySelector('small').textContent=nm(tgtOf(b.dataset.d))});
+    $('#tnDName').textContent=dr().name;
+    const src='img/'+A.img+'.webp';if(img.getAttribute('src')!==src)img.src=src;
+    $('#tnDStage').style.setProperty('--ar',(A.w/A.h).toFixed(4));
+    const sv=$('#tnDSvg'),el=$('#tnDFill');sv.setAttribute('viewBox','0 0 '+A.w+' '+A.h);
+    el.setAttribute('cx',A.e[0]);el.setAttribute('cy',A.e[1]);el.setAttribute('rx',A.e[2]);el.setAttribute('ry',A.e[3]);
   };
-  /* ---------- piano: tap a key to choose the target ---------- */
-  let pianoFor='';
-  const WH=[0,2,4,5,7,9,11];
-  const buildPiano=()=>{
-    const [p0,p1]=dr().piano;let nw=0;for(let m=p0;m<=p1;m++)if(WH.includes(m%12))nw++;
-    let wi=0,h='';
-    for(let m=p0;m<=p1;m++){
-      if(WH.includes(m%12)){h+='<button type="button" class="w" data-m="'+m+'" aria-label="'+nm(m)+'">'+(m%12===0?'C'+(Math.floor(m/12)-1):'')+'</button>';wi++}
-      else h+='<button type="button" class="b" data-m="'+m+'" aria-label="'+nm(m)+'" style="left:'+(wi/nw*100).toFixed(3)+'%;width:'+(0.62/nw*100).toFixed(3)+'%"></button>';
-    }
-    $('#tnDPiano').innerHTML=h;pianoFor=S.drum;
-  };
-  const markPiano=()=>{
-    if(pianoFor!==S.drum)buildPiano();
-    const t=Math.round(target()),dm=last?Math.round(last.midi):null;
-    document.querySelectorAll('#tnDPiano button').forEach(b=>{const m=+b.dataset.m;b.classList.toggle('tg',!S.free&&m===t);b.classList.toggle('dt',m===dm)});
-  };
+  const fillOff=()=>{$('#tnDFill').classList.remove('on');$('#tnDSvg').classList.remove('on')};
+  const fillHit=()=>{const el=$('#tnDFill');el.classList.remove('on');void el.getBoundingClientRect();el.classList.add('on');$('#tnDSvg').classList.add('on')};   /* the head lights up with the note */
   const drawTarget=()=>{
     const t=target();
     $('#tnTgN').textContent=S.free?'Free':tLabel(t);
     $('#tnTgH').textContent=S.free?'any note':ET.midiToFreq(t,a4()).toFixed(1)+' Hz';
     $('#tnFree').classList.toggle('on',S.free);$('#tnFree').setAttribute('aria-pressed',S.free);
     $('#tnKit').textContent=S.kit;
-    markPiano();
   };
   const setTarget=m=>{kit().t[tk()]=Math.max(12,Math.min(96,Math.round(m*100)/100));S.free=false;save();redraw()};
 
@@ -1653,11 +1646,11 @@ window.TuneDrum=(()=>{
   };
   const lugHit=()=>{const L=lg(),N=lugN();L.f[L.cur]=last.f;L.cur=(L.cur+1)%N;lugDraw()};
 
-  const redraw=()=>{drawTop();drawTarget();if(S.view==='lugs')lugDraw();else showTune()};
+  const redraw=()=>{drawTop();drawTarget();if(screen==='drum'){if(S.view==='lugs')lugDraw();else showTune()}};
 
   /* ---------- hits ---------- */
   const frame=(now,b,sr)=>{
-    if(!on)return;
+    if(!on||screen!=='drum')return;
     if(!tracker){tracker=ET.createHitTracker({waitMs:dr().wait})}
     const ev=tracker.push(b,sr,now);
     if(!ev)return;
@@ -1666,24 +1659,24 @@ window.TuneDrum=(()=>{
     const midi=ET.freqToMidi(r.freq,a4());
     last={f:r.freq,midi,peaks:r.peaks};
     hist.unshift(Math.round((midi-(S.free?Math.round(midi):target()))*100));hist=hist.slice(0,5);
+    fillHit();
     if(S.view==='lugs'){lugHit()}else showTune();
-    markPiano();
   };
-  const resetRun=()=>{tracker=null;last=null;hist=[]};
+  const resetRun=()=>{tracker=null;last=null;hist=[];fillOff()};
   const mode=m=>{
     on=!!m;if(!on){$('#tune').classList.remove('ok');return}
-    resetRun();redraw();msg('Hit the drum');
+    screen='pick';resetRun();redraw();msg('');
   };
 
   /* ---------- controls ---------- */
-  $('#tnDrums').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.d===S.drum)return;S.drum=b.dataset.d;save();resetRun();redraw();msg('Hit the '+dr().name.toLowerCase())};
-  $('#tnHead').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.h===S.head)return;S.head=b.dataset.h;save();resetRun();redraw();msg('Hit the '+S.head+' head')};
+  const openDrum=id=>{S.drum=id;save();screen='drum';resetRun();redraw();msg('Hit the '+dr().name.toLowerCase())};
+  $('#tnKitImg').onclick=e=>{const b=e.target.closest('.hs');if(b)openDrum(b.dataset.d)};
+  $('#tnDBack').onclick=()=>{screen='pick';resetRun();redraw();msg('');$('#tnBody').scrollTo&&$('#tnBody').scrollTo(0,0)};
   $('#tnView').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.v===S.view)return;S.view=b.dataset.v;save();redraw();if(S.view==='tune'&&!last)msg('Hit the drum')};
   $('#tnTgDn').onclick=()=>setTarget(Math.round(target())-1);
   $('#tnTgUp').onclick=()=>setTarget(Math.round(target())+1);
   $('#tnTgSet').onclick=()=>{if(!last){if(typeof note==='function')note('Hit the drum first, then press Use last hit.');return}setTarget(last.midi)};
   $('#tnFree').onclick=()=>{S.free=!S.free;save();redraw()};
-  $('#tnDPiano').onclick=e=>{const b=e.target.closest('button');if(b)setTarget(+b.dataset.m)};
   $('#tnLgBars').onclick=e=>{const b=e.target.closest('.lgc');if(!b)return;lg().cur=+b.dataset.i;lugDraw()};
   $('#tnLgRst').onclick=()=>{delete LG[tk()];lugDraw()};
   const lugStep=d=>{kit().l[tk()]=Math.max(4,Math.min(12,lugN()+d));save();lugDraw()};

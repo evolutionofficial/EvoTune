@@ -25,9 +25,19 @@
   <div class="hd"><h1><span class="wm"><span>Evo<i>Tune</i></span><small class="by">Evolution Digital Studio</small></span></h1><button class="ic" id="tnLib" type="button" aria-label="Settings">☰</button></div>
   <div id="tnModes" role="tablist" aria-label="Mode"><button id="tnAuto" class="auto on" type="button" aria-pressed="true">Auto</button><button data-m="chromatic" class="on" type="button">Chromatic</button><button data-m="vocal" type="button">Vocal</button><button data-m="guitar" type="button">Guitar</button><button data-m="bass" type="button">Bass</button><button data-m="drum" type="button">Drum</button><button data-m="chord" type="button">Chord</button></div>
   <div id="tnBody">
+    <div id="tnKitPick">
+      <div id="tnKitImg"><img src="img/drum-kit.webp" alt="Drum kit" width="786" height="556" draggable="false">
+        <button type="button" class="hs" data-d="tom1" style="left:40.6%;top:40.9%;width:14.5%"><b>Tom 1</b><small></small></button>
+        <button type="button" class="hs" data-d="tom2" style="left:58.2%;top:40.9%;width:14.5%"><b>Tom 2</b><small></small></button>
+        <button type="button" class="hs" data-d="floor" style="left:24.2%;top:60.3%;width:19.8%"><b>Floor</b><small></small></button>
+        <button type="button" class="hs" data-d="snare" style="left:69.6%;top:63.6%;width:16.4%"><b>Snare</b><small></small></button>
+        <button type="button" class="hs" data-d="kick" style="left:48.6%;top:68.9%;width:22.9%"><b>Kick</b><small></small></button>
+      </div>
+      <div id="tnKitHint">Tap a drum to tune it</div>
+    </div>
     <div id="tnDrumTop">
-      <div id="tnDrums" role="tablist" aria-label="Drum"></div>
-      <div class="dRow"><div class="dSeg" id="tnHead" role="group" aria-label="Head"><button data-h="top" class="on" type="button">Top head</button><button data-h="bottom" type="button">Bottom head</button></div><div class="dSeg" id="tnView" role="group" aria-label="View"><button data-v="tune" class="on" type="button">Tune</button><button data-v="lugs" type="button">Lugs</button></div></div>
+      <div class="dHead"><button id="tnDBack" class="pill alt" type="button" aria-label="Back to the kit">‹ Kit</button><b id="tnDName">Snare</b><div class="dSeg" id="tnView" role="group" aria-label="View"><button data-v="tune" class="on" type="button">Tune</button><button data-v="lugs" type="button">Lugs</button></div></div>
+      <div id="tnDStage"><svg id="tnDSvg" aria-hidden="true"><ellipse id="tnDFill"/></svg><img id="tnDImg" alt="" draggable="false"></div>
     </div>
     <div id="tnNote" aria-live="polite"><b id="tnName">–</b><sup id="tnOct"></sup></div>
     <div id="tnConf" aria-label="Confidence"></div>
@@ -37,7 +47,6 @@
     <div id="tnDrumTg">
       <div class="dTg"><div class="dTgL"><small>Target</small><b id="tnTgN">A4</b><span id="tnTgH"></span></div><div class="dBtns"><button id="tnTgDn" type="button" aria-label="Target down one semitone">−</button><button id="tnTgUp" type="button" aria-label="Target up one semitone">+</button></div></div>
       <div class="dBtns2"><button id="tnTgSet" class="pill alt" type="button">Use last hit</button><button id="tnFree" class="pill alt" type="button" aria-pressed="false">Free</button></div>
-      <div id="tnDPiano" aria-label="Tap a key to choose the target note"></div>
       <div id="tnDHist"></div>
       <div id="tnDPk"></div>
     </div>
