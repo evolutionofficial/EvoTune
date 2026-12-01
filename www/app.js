@@ -2710,8 +2710,8 @@ const TuneStr=(()=>{
   const VT=ET.createVocalTracker({autoLock:false});   /* follows the voice all the time */
   let lastShown=null,lastShownAt=0;
   let mode='chromatic',raf=0,lastGood=0,hist=[],shown=false;
-  const GAIN_MIN=0.0012,HOLD_MS=350;     /* very sensitive: speech and quiet singing count */
-  let floor=0.003;                                    /* running estimate of the room noise level */
+  const HOLD_MS=350;     /* very sensitive: speech and quiet singing count */
+  let floor=0.0015;                                   /* running estimate of the room noise level */
   const HOLD=5000;                                     /* after the sound stops, the last note stays on screen (dimmed) this long */
   const holdMs=()=>HOLD;
   /* Accidental spelling preference: sharps, flats, or custom per note. Saved on this device. */
@@ -2744,8 +2744,10 @@ const TuneStr=(()=>{
     $('#tnCents').textContent=(c>0?'+':'')+Math.round(c)+' cents';
     t.classList.toggle('ok',Math.abs(cents)<=3);
   };
-  /* The gate follows the room: a bit above the noise floor, never below GAIN_MIN. */
-  const gate=l=>{floor=l<floor?l:floor+(l-floor)*0.002;return Math.max(GAIN_MIN,floor*2.5)};
+  /* Quiet gate. Real noise is rejected by the clarity test (noise scores far below it), so the gate stays very low
+     and only learns the room from frames where no pitch was found. It never follows a held note, and it is capped. */
+  const gate=()=>Math.max(0.0008,Math.min(floor*1.3,0.002));
+  const learn=(l,voiced)=>{if(!voiced)floor+=(l-floor)*(l<floor?0.2:0.01)};
   let paused=false,wantMic=false;
   const tick=()=>{
     raf=requestAnimationFrame(tick);
@@ -2753,9 +2755,10 @@ const TuneStr=(()=>{
     if(!on){if(!paused&&TuneMic.on){paused=true;TuneMic.pause()}return}
     if(paused){paused=false;TuneMic.resume()}
     const b=TuneMic.read();if(!b)return;
-    const now=performance.now(),lv=ET.rms(b),g=gate(lv);
+    const now=performance.now(),lv=ET.rms(b),g=gate();
     let r=null;
     if(lv>g){const M=MODE[mode],w=M.win||(mode==='chromatic'?4096:TuneStr.window());r=ET.detectPitch(w<b.length?b.subarray(b.length-w):b,TuneMic.sampleRate,M);if(r&&r.clarity<M.clarity)r=null}
+    learn(lv,!!r);
     if(mode==='vocal')return vocalFrame(now,r,lv>g);
     if(mode==='guitar'||mode==='bass')return stringFrame(now,r,lv>g);
     if(r){
