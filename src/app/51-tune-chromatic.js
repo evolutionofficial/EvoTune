@@ -264,5 +264,6 @@
   /* EvoMic brings the microphone back by itself (ended track, suspended audio, background, calls, dead stream) and listens for taps. */
   const begin=async()=>{await TuneMic.start();if(!raf){hist=[];tick()}};
   $('#tnLib').onclick=()=>settingsOpen();
-  begin();
+  window.__tuneRun={start:begin,stop:()=>{cancelAnimationFrame(raf);raf=0;paused=false;TuneMic.stop()}};   /* EvoTune inside another app (tools/build-embed.mjs) starts and stops the microphone with its page */
+  if(!window.__EMBED_HOST)begin();
 })();
