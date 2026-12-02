@@ -626,7 +626,7 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
   #tune>.hd{grid-area:1/1;min-height:0;padding:4px 10px}
   #tune>.hd .wm .by{display:none}
   #tune>.hd .wm span{font-size:22px}
-  #tune>.hd #tnLib{display:none}
+  #tune>.hd #tnLib,#tune>.hd #tnRel{display:none}
   #tnModes{grid-area:1/2;padding:6px 10px 6px 0;align-self:center}
   #tnModes button{padding:7px 12px;font-size:13px}
   #tnBody{grid-area:2/1/3/3;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-auto-rows:min-content;align-content:center;align-content:safe center;align-items:center;justify-items:center;column-gap:22px;row-gap:4px;padding:0 14px 4px}
@@ -714,12 +714,18 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
   #tnRta .dSeg button{padding:4px 8px}
   #tnRtaBox,#tnRta[data-v=sg] #tnRtaBox{height:calc(100dvh - 150px)}
 }
+
+/* reorderable mode tabs: press and hold, then drag */
+#tnModes button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#tnModes button.drag{position:relative;z-index:2;box-shadow:0 6px 18px rgba(0,0,0,.45);transition:none}
+#tnModes.dragging{touch-action:none}
+#tnModes.dragging button:not(.drag){transition:none}
 </style>
 </head>
 <body>
 
 <section id="tune" class="v">
-  <div class="hd"><h1><span class="wm"><span>Evo<i>Tune</i></span><small class="by">Evolution Digital Studio</small></span></h1><button class="ic" id="tnLib" type="button" aria-label="Settings">☰</button></div>
+  <div class="hd"><h1><span class="wm"><span>Evo<i>Tune</i></span><small class="by">Evolution Digital Studio</small></span></h1><button class="ic" id="tnRel" type="button" aria-label="Reload app" title="Reload app">↻</button><button class="ic" id="tnLib" type="button" aria-label="Settings">☰</button></div>
   <div id="tnModes" role="tablist" aria-label="Mode"><button id="tnAuto" class="auto on" type="button" aria-pressed="true">Auto</button><button data-m="chromatic" class="on" type="button">Chromatic</button><button data-m="vocal" type="button">Vocal</button><button data-m="guitar" type="button">Guitar</button><button data-m="bass" type="button">Bass</button><button data-m="drum" type="button">Drum</button><button data-m="rta" type="button">Meter</button><button data-m="spl" type="button" hidden>Level</button><button data-m="chord" type="button">Chord</button></div>
   <div id="tnBody">
     <div id="tnKitPick">

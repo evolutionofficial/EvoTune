@@ -54,3 +54,10 @@ function docSupport(b){
   b.append(dH(L('Helpful to include','Sebaiknya sertakan')),dUl([L('What you were doing and what went wrong','Apa yang sedang kamu lakukan dan apa yang salah'),L('Your phone and what you were tuning','Jenis HP dan apa yang kamu tuning'),L('A screenshot, if you can','Screenshot, kalau bisa')]))}
 $('#stX').onclick=()=>show('tune');
 $('#acX').onclick=()=>show('settings');
+
+/* Reload app: drops the service worker and its caches so the newest version is fetched, then reloads. */
+(()=>{const b=document.getElementById('tnRel');if(!b)return;
+  b.onclick=async()=>{b.disabled=true;b.style.opacity=.5;
+    try{if('serviceWorker' in navigator){const r=await navigator.serviceWorker.getRegistrations();await Promise.all(r.map(x=>x.unregister()))}}catch(e){}
+    try{if(window.caches){const k=await caches.keys();await Promise.all(k.map(x=>caches.delete(x)))}}catch(e){}
+    location.reload()}})();
