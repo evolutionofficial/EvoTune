@@ -427,3 +427,16 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
 #tnModes button.drag{position:relative;z-index:2;box-shadow:0 6px 18px rgba(0,0,0,.45);transition:none}
 #tnModes.dragging{touch-action:none}
 #tnModes.dragging button:not(.drag){transition:none}
+
+/* reference presets sheet */
+#tnRtaSheet{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center}
+#tnRtaSheet .rsBox{width:min(520px,100%);max-height:82dvh;overflow:auto;background:var(--bg);border:1px solid var(--ln);border-radius:20px 20px 0 0;padding:14px 14px calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
+#tnRtaSheet button{font:600 14px/1 inherit;color:var(--fg);background:var(--card);border:1px solid var(--ln);border-radius:12px;padding:10px 12px}
+#tnRtaSheet .rsHd{display:flex;align-items:center;justify-content:space-between}#tnRtaSheet .rsHd b{font-size:18px}
+#tnRtaSheet .rsNote,#tnRtaSheet .rsNone{margin:0;font-size:13px;color:var(--mut);line-height:1.4}
+#tnRtaSheet .rsList{display:flex;flex-direction:column;gap:8px}
+#tnRtaSheet .rsIt{display:flex;gap:6px;align-items:stretch}
+#tnRtaSheet .rsIt.on .rsLoad{border-color:#5ad1ff}
+#tnRtaSheet .rsLoad{flex:1;min-width:0;text-align:left;display:flex;flex-direction:column;gap:4px}
+#tnRtaSheet .rsLoad b{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#tnRtaSheet .rsLoad small{font-weight:500;color:var(--mut);font-size:12px}
+#tnRtaSheet .rsAct{display:flex;flex-direction:column;gap:8px}
