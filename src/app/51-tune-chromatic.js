@@ -65,7 +65,7 @@
      and only learns the room from frames where no pitch was found. It never follows a held note, and it is capped. */
   const gate=()=>Math.max(0.0008,Math.min(floor*1.3,0.002));
   const learn=(l,voiced)=>{if(!voiced)floor+=(l-floor)*(l<floor?0.2:0.01)};
-  let paused=false,wantMic=false;
+  let paused=false,wantMic=false,pdAt=0;
   const tick=()=>{
     raf=requestAnimationFrame(tick);
     const on=$('#tune').classList.contains('on')&&!document.hidden;
@@ -74,10 +74,12 @@
     const b=TuneMic.read();if(!b)return;
     if(window.__chartOn)return;                       /* the chart is playing a chord: the mic would only hear that */
     const now=performance.now(),lv=ET.rms(b.subarray(b.length-2048)),g=gate();
+    if(window.TunePerf)window.TunePerf.sample(now);
     if(mode==='chord'){chordFrame(now,b,lv>g);return}
     if(mode==='spl'){if(autoOn)setAuto(false);if(window.TuneSpl)window.TuneSpl.frame(now,b,TuneMic.sampleRate);return}
     if(mode==='rta'){if(autoOn)setAuto(false);if(window.TuneRta)window.TuneRta.frame(now,b,TuneMic.sampleRate);return}
     if(mode==='drum'){if(autoOn)setAuto(false);if(window.TuneDrum)window.TuneDrum.frame(now,b,TuneMic.sampleRate);return}   /* hits, not steady notes: Drum has its own listener */
+    if(window.TunePerf&&window.TunePerf.tier){if(now-pdAt<32)return;pdAt=now}   /* light setting: the pitch is read ~30 times a second instead of every display frame */
     let r=null;
     if(lv>g){const M=MODE[mode],w=M.win||(mode==='chromatic'?4096:TuneStr.window());r=ET.detectPitch(w<b.length?b.subarray(b.length-w):b,TuneMic.sampleRate,M);if(r&&r.clarity<M.clarity)r=null}
     learn(lv,!!r);
@@ -216,7 +218,7 @@
   const chordFrame=(now,b,loud)=>{
     if(autoOn){setAuto(false)}                                          /* Auto only chooses among Vocal/Guitar/Bass */
     CA.setA4(+$('#tnRef').value||440);
-    if(now<chNext||chHeld)return;chNext=now+90;msg('');
+    if(now<chNext||chHeld)return;chNext=now+(window.TunePerf&&window.TunePerf.tier?140:90);msg('');
     if(wasSilent&&loud){CA.resetChord();lock=null;lkId='';lkN=0}      /* new sound after a pause: start listening fresh */
     const st=CA.push(b.subarray(b.length-16384),TuneMic.sampleRate);
     wasSilent=st.silent;

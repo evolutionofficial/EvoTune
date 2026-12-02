@@ -1237,7 +1237,7 @@ const EvoMic=(function(){
 })();
 /* ===== src/app/01-core.js ===== */
 /* EvoTune shell: tiny helpers, preferences, theme, views, toast. (The tuner itself lives in 5x-tune-*.js.) */
-const APP_VER='6',APP_REL='0.6'; /* APP_VER = build (cache) number; APP_REL = the version people see */
+const APP_VER='7',APP_REL='0.6'; /* APP_VER = build (cache) number; APP_REL = the version people see */
 const $=s=>document.querySelector(s);
 const E=(t,c,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!=null)e.textContent=h;return e};
 const PREF=(()=>{const o={theme:'dark',lang:'en',meter:'needle'};try{Object.assign(o,JSON.parse(localStorage.getItem('evotune.prefs')||'{}'))}catch(e){}return o})();
@@ -1319,7 +1319,8 @@ function settingsOpen(){settingsRender();show('settings')}
 function settingsRender(){const b=$('#setbody');b.textContent='';
   b.append(E('div','sgrp',L('Appearance','Tampilan')),sCard(
     sRow(L('Theme','Tema'),{right:sSeg([['dark',L('Dark','Gelap')],['light',L('Light','Terang')],['auto','Auto']],PREF.theme,v=>{PREF.theme=v;prefSave();applyTheme()})}),
-    sRow(L('Tuner display','Tampilan tuner'),{sub:L('Needle = analog dial · Bars = neon signal bars (tap the meter to switch)','Needle = jarum analog · Bars = bar neon (ketuk meter untuk ganti)'),right:sSeg([['needle','Needle'],['bars','Bars']],PREF.meter,v=>{PREF.meter=v;prefSave();applyMeter()})})));
+    sRow(L('Tuner display','Tampilan tuner'),{sub:L('Needle = analog dial · Bars = neon signal bars (tap the meter to switch)','Needle = jarum analog · Bars = bar neon (ketuk meter untuk ganti)'),right:sSeg([['needle','Needle'],['bars','Bars']],PREF.meter,v=>{PREF.meter=v;prefSave();applyMeter()})}),
+    sRow(L('Performance','Performa'),{sub:L('Auto adapts to your phone. Low-end keeps every picture as it is and only makes the analysis lighter.','Auto menyesuaikan HP kamu. Low-end menjaga semua tampilan tetap sama, hanya analisisnya yang diringankan.'),right:sSeg([['auto','Auto'],['std','Standard'],['low','Low-end']],window.TunePerf?window.TunePerf.mode:'auto',v=>{if(window.TunePerf)window.TunePerf.set(v)})})));
   const u=user||getHint();
   b.append(E('div','sgrp',L('Account','Akun')),sCard(u?sRow(u.name,{sub:u.email,go:acctOpen}):
     sRow(isGuest()?L('Guest','Tamu'):L('Not signed in','Belum masuk'),{sub:L('Sign in with Google','Masuk dengan Google'),go:()=>showWelcome(1)})));
@@ -1383,6 +1384,26 @@ $('#acX').onclick=()=>show('settings');
    A 16384-sample block (about 0.35 s) is kept so that Drum mode can see a whole hit; the other modes only look at its newest samples.
    The screen stays on while the tuner listens, because a locked screen kills the microphone on phones. */
 const TuneMic=EvoMic.create({wakeLock:true,fftSize:16384});
+
+/* Performance. Phones with a slow processor get a lighter analysis, not a lighter picture: the screens still draw every display frame
+   at the screen's real pixel density and ease between results, only the maths behind them runs less often or on shorter blocks.
+   mode: 'auto' (decide from the device, then watch the frame rate and step down if it struggles), 'std' (always full) or 'low' (always light). */
+window.TunePerf=(()=>{
+  const KEY='evotune.perf',subs=[];let mode='auto',tier=0,ema=16,n=0,since=0;
+  try{const v=localStorage.getItem(KEY);if(v==='std'||v==='low'||v==='auto')mode=v}catch(e){}
+  const weak=()=>{const nav=navigator;return (nav.hardwareConcurrency&&nav.hardwareConcurrency<=4)||(nav.deviceMemory&&nav.deviceMemory<=3)};
+  const apply=t=>{if(t===tier)return;tier=t;subs.forEach(f=>{try{f(tier)}catch(e){}})};
+  const decide=()=>mode==='low'?1:mode==='std'?0:(weak()?1:0);
+  tier=decide();
+  return {
+    get tier(){return tier},get mode(){return mode},
+    set(m){mode=m;try{localStorage.setItem(KEY,m)}catch(e){}ema=16;n=0;apply(decide())},
+    on(f){subs.push(f)},
+    /* called once per display frame while a tuner screen is live: if frames take too long for a few seconds, step down (never back up on its own) */
+    sample(now){if(mode!=='auto'||tier||!since){since=now;return}
+      const dt=now-since;since=now;if(dt>250)return;ema+=(dt-ema)*0.05;if(++n>150&&ema>26)apply(1)}
+  };
+})();
 /* ===== src/app/50-tune-strings.js ===== */
 /* EvoTune: guitar and bass tuning data + the tuning sheet (presets and per-string semitone edits).
    The chosen preset and any custom edits are saved on this device, separately for guitar and bass. */
@@ -1503,7 +1524,7 @@ const TuneStr=(()=>{
      and only learns the room from frames where no pitch was found. It never follows a held note, and it is capped. */
   const gate=()=>Math.max(0.0008,Math.min(floor*1.3,0.002));
   const learn=(l,voiced)=>{if(!voiced)floor+=(l-floor)*(l<floor?0.2:0.01)};
-  let paused=false,wantMic=false;
+  let paused=false,wantMic=false,pdAt=0;
   const tick=()=>{
     raf=requestAnimationFrame(tick);
     const on=$('#tune').classList.contains('on')&&!document.hidden;
@@ -1512,10 +1533,12 @@ const TuneStr=(()=>{
     const b=TuneMic.read();if(!b)return;
     if(window.__chartOn)return;                       /* the chart is playing a chord: the mic would only hear that */
     const now=performance.now(),lv=ET.rms(b.subarray(b.length-2048)),g=gate();
+    if(window.TunePerf)window.TunePerf.sample(now);
     if(mode==='chord'){chordFrame(now,b,lv>g);return}
     if(mode==='spl'){if(autoOn)setAuto(false);if(window.TuneSpl)window.TuneSpl.frame(now,b,TuneMic.sampleRate);return}
     if(mode==='rta'){if(autoOn)setAuto(false);if(window.TuneRta)window.TuneRta.frame(now,b,TuneMic.sampleRate);return}
     if(mode==='drum'){if(autoOn)setAuto(false);if(window.TuneDrum)window.TuneDrum.frame(now,b,TuneMic.sampleRate);return}   /* hits, not steady notes: Drum has its own listener */
+    if(window.TunePerf&&window.TunePerf.tier){if(now-pdAt<32)return;pdAt=now}   /* light setting: the pitch is read ~30 times a second instead of every display frame */
     let r=null;
     if(lv>g){const M=MODE[mode],w=M.win||(mode==='chromatic'?4096:TuneStr.window());r=ET.detectPitch(w<b.length?b.subarray(b.length-w):b,TuneMic.sampleRate,M);if(r&&r.clarity<M.clarity)r=null}
     learn(lv,!!r);
@@ -1654,7 +1677,7 @@ const TuneStr=(()=>{
   const chordFrame=(now,b,loud)=>{
     if(autoOn){setAuto(false)}                                          /* Auto only chooses among Vocal/Guitar/Bass */
     CA.setA4(+$('#tnRef').value||440);
-    if(now<chNext||chHeld)return;chNext=now+90;msg('');
+    if(now<chNext||chHeld)return;chNext=now+(window.TunePerf&&window.TunePerf.tier?140:90);msg('');
     if(wasSilent&&loud){CA.resetChord();lock=null;lkId='';lkN=0}      /* new sound after a pause: start listening fresh */
     const st=CA.push(b.subarray(b.length-16384),TuneMic.sampleRate);
     wasSilent=st.silent;
@@ -2211,7 +2234,8 @@ window.TuneDrum=(()=>{
    Freeze keeps the picture, Set reference keeps a line to compare before and after an EQ change, Snapshot saves the picture as an image.
    The phone microphone is not calibrated, so levels are for comparing. Maths is src/core/rta.js; this file is the screen. */
 window.TuneRta=(()=>{
-  const $=s=>document.querySelector(s),WIN=16384,N=32768,TOP=-10,BOT=-90,ROWS=256,COLS=300,LO=20,HI=20000;   /* 16384 samples of sound, zero-padded to 32768 points: smoother between bins, a finer picture at the low end */
+  const $=s=>document.querySelector(s),WIN=16384,TOP=-10,BOT=-90,ROWS=256,LO=20,HI=20000;
+  let N=32768,COLS=300,TICK=40;   /* the light setting: no zero-padding, a column every 50 ms (still 12 s of history) */   /* 16384 samples of sound, zero-padded to 32768 points: smoother between bins, a finer picture at the low end */
   const K={n:'evotune.rta.n',v:'evotune.rta.view',s:'evotune.rta.speed'};
   const box=$('#tnRtaBox'),cv=$('#tnRtaCv'),cx=cv.getContext('2d'),axis=$('#tnRtaX'),root=$('#tnRta');
   const ls=(k,d)=>{try{return localStorage.getItem(k)||d}catch(e){return d}},sv=(k,v)=>{try{localStorage.setItem(k,String(v))}catch(e){}};
@@ -2219,7 +2243,7 @@ window.TuneRta=(()=>{
   let view=ls(K.v,'bars');if(!['bars','curve','sg'].includes(view))view='bars';
   let speed=ls(K.s,'med');if(!ET.SPEEDS[speed])speed='med';
   let lay,R,RF=ET.createRta({n:ROWS}),topBand=-1,disp=new Float64Array(0),dispP=new Float64Array(0),dRows=new Float64Array(ROWS).fill(BOT),dRowsP=new Float64Array(ROWS).fill(BOT),target=null,tDraw=0,cw=0,ch=0,dpr=1,ref=null;
-  const hann=new Float64Array(WIN),re=new Float64Array(N),im=new Float64Array(N),mag=new Float64Array(N/2+1);
+  const hann=new Float64Array(WIN);let re,im,mag;
   for(let i=0;i<WIN;i++)hann[i]=0.5-0.5*Math.cos(2*Math.PI*i/(WIN-1));
   let on=false,tFrame=0,tRead=0,tCol=0;
   const pct=db=>Math.max(0,Math.min(100,(db-BOT)/(TOP-BOT)*100));
@@ -2228,10 +2252,14 @@ window.TuneRta=(()=>{
   const hz=f=>f>=1000?(f/1000).toFixed(2)+' kHz':Math.round(f)+' Hz';
   const fmtF=f=>f>=1000?(f/1000)+'k':String(f);
   /* spectrogram: one column of colour per analysis, kept as pixels and scrolled left */
-  const sgC=document.createElement('canvas');sgC.width=COLS;sgC.height=ROWS;const sgX=sgC.getContext('2d'),sgI=sgX.createImageData(COLS,ROWS),sgD=sgI.data;
+  const sgC=document.createElement('canvas');sgC.height=ROWS;const sgX=sgC.getContext('2d');let sgI,sgD;
   const LUT=(()=>{const st=[[0,[4,4,10]],[.2,[27,27,107]],[.4,[122,31,162]],[.6,[224,72,47]],[.8,[245,166,35]],[1,[255,246,200]]],o=new Uint8Array(256*3);
     for(let i=0;i<256;i++){const t=i/255;let j=1;while(j<st.length-1&&t>st[j][0])j++;const a=st[j-1],b=st[j],u=(t-a[0])/(b[0]-a[0]);for(let c=0;c<3;c++)o[i*3+c]=Math.round(a[1][c]+(b[1][c]-a[1][c])*u)}return o})();
   const clearSg=()=>{for(let i=0;i<sgD.length;i+=4){sgD[i]=4;sgD[i+1]=4;sgD[i+2]=10;sgD[i+3]=255}sgX.putImageData(sgI,0,0)};
+
+  const setup=()=>{const lite=!!(window.TunePerf&&window.TunePerf.tier);N=lite?16384:32768;TICK=lite?50:40;COLS=lite?240:300;
+    re=new Float64Array(N);im=new Float64Array(N);mag=new Float64Array(N/2+1);sgC.width=COLS;sgI=sgX.createImageData(COLS,ROWS);sgD=sgI.data;clearSg();target=null};
+  if(window.TunePerf)window.TunePerf.on(()=>setup());
   const pushCol=rows=>{
     for(let y=0;y<ROWS;y++){const o=y*COLS*4;sgD.copyWithin(o,o+4,o+COLS*4)}
     for(let r=0;r<ROWS;r++){const t=Math.round(pct(rows[r])*2.55)*3,o=((ROWS-1-r)*COLS+COLS-1)*4;sgD[o]=LUT[t];sgD[o+1]=LUT[t+1];sgD[o+2]=LUT[t+2];sgD[o+3]=255}
@@ -2327,7 +2355,7 @@ window.TuneRta=(()=>{
     cx.clearRect(0,0,W,H);
     if(view==='bars')drawBars(cx,W,H,d,C,0);
     else if(view==='curve')drawCurve(cx,W,H,d,C,16*d);
-    else drawSg(cx,W,H,d,C,16*d,R.frozen?0:Math.max(0,Math.min(1,(now-tCol)/40)));
+    else drawSg(cx,W,H,d,C,16*d,R.frozen?0:Math.max(0,Math.min(1,(now-tCol)/TICK)));
   };
   const bandIndex=f=>{for(let i=0;i<n;i++)if(f>=lay.lo[i]&&f<lay.hi[i])return i;return -1};
   const mark=i=>{topBand=i};
@@ -2340,12 +2368,12 @@ window.TuneRta=(()=>{
   };
   const frame=(now,b,sr)=>{
     if(!on)return;
-    if(!R.frozen&&now-tFrame>=40){
+    if(!R.frozen&&now-tFrame>=TICK){
       tFrame=now;
       const off=b.length-WIN;
       for(let i=0;i<WIN;i++)re[i]=b[off+i]*hann[i];re.fill(0,WIN);im.fill(0);
       ET.fft(re,im,false);
-      for(let k=0;k<=N/2;k++)mag[k]=Math.hypot(re[k],im[k]);
+      for(let k=0;k<=N/2;k++)mag[k]=Math.sqrt(re[k]*re[k]+im[k]*im[k]);
       const o=R.push(ET.bandLevels(mag,sr,N,lay,WIN),now),o2=RF.push(ET.logRows(mag,sr,N,ROWS,WIN,LO,HI),now);
       target={bars:Float64Array.from(o.bars),peaks:Float64Array.from(o.peaks),rows:Float64Array.from(o2.bars),rpeaks:Float64Array.from(o2.peaks)};
       pushCol(o2.bars);tCol=now;
@@ -2384,7 +2412,7 @@ window.TuneRta=(()=>{
   $('#tnRtaSp').onclick=e=>{const b=e.target.closest('button');if(!b||!ET.SPEEDS[b.dataset.s])return;speed=b.dataset.s;sv(K.s,speed);applySpeed()};
   $('#tnRtaRef').onclick=()=>{ref=ref?null:{bars:Float64Array.from(disp),rows:Float64Array.from(dRows)};refBtn()};
   $('#tnRtaSnap').onclick=async()=>{const b=$('#tnRtaSnap');b.disabled=true;let ok=false;try{ok=await snapshot()}catch(e){}b.disabled=false;b.textContent=ok?'Saved ✓':'Could not save';setTimeout(()=>{b.textContent='Snapshot'},1600)};
-  build(n);setView(view);clearSg();refBtn();
+  setup();build(n);setView(view);refBtn();
   if($('#tune').dataset.mode==='rta')mode(true);
   return {frame,mode,state:()=>R,bands:()=>n,view:()=>view};
 })();

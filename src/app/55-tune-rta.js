@@ -4,7 +4,8 @@
    Freeze keeps the picture, Set reference keeps a line to compare before and after an EQ change, Snapshot saves the picture as an image.
    The phone microphone is not calibrated, so levels are for comparing. Maths is src/core/rta.js; this file is the screen. */
 window.TuneRta=(()=>{
-  const $=s=>document.querySelector(s),WIN=16384,N=32768,TOP=-10,BOT=-90,ROWS=256,COLS=300,LO=20,HI=20000;   /* 16384 samples of sound, zero-padded to 32768 points: smoother between bins, a finer picture at the low end */
+  const $=s=>document.querySelector(s),WIN=16384,TOP=-10,BOT=-90,ROWS=256,LO=20,HI=20000;
+  let N=32768,COLS=300,TICK=40;   /* the light setting: no zero-padding, a column every 50 ms (still 12 s of history) */   /* 16384 samples of sound, zero-padded to 32768 points: smoother between bins, a finer picture at the low end */
   const K={n:'evotune.rta.n',v:'evotune.rta.view',s:'evotune.rta.speed'};
   const box=$('#tnRtaBox'),cv=$('#tnRtaCv'),cx=cv.getContext('2d'),axis=$('#tnRtaX'),root=$('#tnRta');
   const ls=(k,d)=>{try{return localStorage.getItem(k)||d}catch(e){return d}},sv=(k,v)=>{try{localStorage.setItem(k,String(v))}catch(e){}};
@@ -12,7 +13,7 @@ window.TuneRta=(()=>{
   let view=ls(K.v,'bars');if(!['bars','curve','sg'].includes(view))view='bars';
   let speed=ls(K.s,'med');if(!ET.SPEEDS[speed])speed='med';
   let lay,R,RF=ET.createRta({n:ROWS}),topBand=-1,disp=new Float64Array(0),dispP=new Float64Array(0),dRows=new Float64Array(ROWS).fill(BOT),dRowsP=new Float64Array(ROWS).fill(BOT),target=null,tDraw=0,cw=0,ch=0,dpr=1,ref=null;
-  const hann=new Float64Array(WIN),re=new Float64Array(N),im=new Float64Array(N),mag=new Float64Array(N/2+1);
+  const hann=new Float64Array(WIN);let re,im,mag;
   for(let i=0;i<WIN;i++)hann[i]=0.5-0.5*Math.cos(2*Math.PI*i/(WIN-1));
   let on=false,tFrame=0,tRead=0,tCol=0;
   const pct=db=>Math.max(0,Math.min(100,(db-BOT)/(TOP-BOT)*100));
@@ -21,10 +22,14 @@ window.TuneRta=(()=>{
   const hz=f=>f>=1000?(f/1000).toFixed(2)+' kHz':Math.round(f)+' Hz';
   const fmtF=f=>f>=1000?(f/1000)+'k':String(f);
   /* spectrogram: one column of colour per analysis, kept as pixels and scrolled left */
-  const sgC=document.createElement('canvas');sgC.width=COLS;sgC.height=ROWS;const sgX=sgC.getContext('2d'),sgI=sgX.createImageData(COLS,ROWS),sgD=sgI.data;
+  const sgC=document.createElement('canvas');sgC.height=ROWS;const sgX=sgC.getContext('2d');let sgI,sgD;
   const LUT=(()=>{const st=[[0,[4,4,10]],[.2,[27,27,107]],[.4,[122,31,162]],[.6,[224,72,47]],[.8,[245,166,35]],[1,[255,246,200]]],o=new Uint8Array(256*3);
     for(let i=0;i<256;i++){const t=i/255;let j=1;while(j<st.length-1&&t>st[j][0])j++;const a=st[j-1],b=st[j],u=(t-a[0])/(b[0]-a[0]);for(let c=0;c<3;c++)o[i*3+c]=Math.round(a[1][c]+(b[1][c]-a[1][c])*u)}return o})();
   const clearSg=()=>{for(let i=0;i<sgD.length;i+=4){sgD[i]=4;sgD[i+1]=4;sgD[i+2]=10;sgD[i+3]=255}sgX.putImageData(sgI,0,0)};
+
+  const setup=()=>{const lite=!!(window.TunePerf&&window.TunePerf.tier);N=lite?16384:32768;TICK=lite?50:40;COLS=lite?240:300;
+    re=new Float64Array(N);im=new Float64Array(N);mag=new Float64Array(N/2+1);sgC.width=COLS;sgI=sgX.createImageData(COLS,ROWS);sgD=sgI.data;clearSg();target=null};
+  if(window.TunePerf)window.TunePerf.on(()=>setup());
   const pushCol=rows=>{
     for(let y=0;y<ROWS;y++){const o=y*COLS*4;sgD.copyWithin(o,o+4,o+COLS*4)}
     for(let r=0;r<ROWS;r++){const t=Math.round(pct(rows[r])*2.55)*3,o=((ROWS-1-r)*COLS+COLS-1)*4;sgD[o]=LUT[t];sgD[o+1]=LUT[t+1];sgD[o+2]=LUT[t+2];sgD[o+3]=255}
@@ -120,7 +125,7 @@ window.TuneRta=(()=>{
     cx.clearRect(0,0,W,H);
     if(view==='bars')drawBars(cx,W,H,d,C,0);
     else if(view==='curve')drawCurve(cx,W,H,d,C,16*d);
-    else drawSg(cx,W,H,d,C,16*d,R.frozen?0:Math.max(0,Math.min(1,(now-tCol)/40)));
+    else drawSg(cx,W,H,d,C,16*d,R.frozen?0:Math.max(0,Math.min(1,(now-tCol)/TICK)));
   };
   const bandIndex=f=>{for(let i=0;i<n;i++)if(f>=lay.lo[i]&&f<lay.hi[i])return i;return -1};
   const mark=i=>{topBand=i};
@@ -133,12 +138,12 @@ window.TuneRta=(()=>{
   };
   const frame=(now,b,sr)=>{
     if(!on)return;
-    if(!R.frozen&&now-tFrame>=40){
+    if(!R.frozen&&now-tFrame>=TICK){
       tFrame=now;
       const off=b.length-WIN;
       for(let i=0;i<WIN;i++)re[i]=b[off+i]*hann[i];re.fill(0,WIN);im.fill(0);
       ET.fft(re,im,false);
-      for(let k=0;k<=N/2;k++)mag[k]=Math.hypot(re[k],im[k]);
+      for(let k=0;k<=N/2;k++)mag[k]=Math.sqrt(re[k]*re[k]+im[k]*im[k]);
       const o=R.push(ET.bandLevels(mag,sr,N,lay,WIN),now),o2=RF.push(ET.logRows(mag,sr,N,ROWS,WIN,LO,HI),now);
       target={bars:Float64Array.from(o.bars),peaks:Float64Array.from(o.peaks),rows:Float64Array.from(o2.bars),rpeaks:Float64Array.from(o2.peaks)};
       pushCol(o2.bars);tCol=now;
@@ -177,7 +182,7 @@ window.TuneRta=(()=>{
   $('#tnRtaSp').onclick=e=>{const b=e.target.closest('button');if(!b||!ET.SPEEDS[b.dataset.s])return;speed=b.dataset.s;sv(K.s,speed);applySpeed()};
   $('#tnRtaRef').onclick=()=>{ref=ref?null:{bars:Float64Array.from(disp),rows:Float64Array.from(dRows)};refBtn()};
   $('#tnRtaSnap').onclick=async()=>{const b=$('#tnRtaSnap');b.disabled=true;let ok=false;try{ok=await snapshot()}catch(e){}b.disabled=false;b.textContent=ok?'Saved ✓':'Could not save';setTimeout(()=>{b.textContent='Snapshot'},1600)};
-  build(n);setView(view);clearSg();refBtn();
+  setup();build(n);setView(view);refBtn();
   if($('#tune').dataset.mode==='rta')mode(true);
   return {frame,mode,state:()=>R,bands:()=>n,view:()=>view};
 })();
