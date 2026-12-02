@@ -1341,7 +1341,13 @@ const TuneStr=(()=>{
   const BARS=21,bars=[];
   /* neon bars: tall in the middle, dipping, then rising again toward both ends (but never above the middle) */
   (()=>{const box=$('#tnMeter .bars');for(let i=0;i<BARS;i++){const t=(i-(BARS-1)/2)/((BARS-1)/2),a=Math.abs(t),mid=Math.exp(-Math.pow(a/0.26,2)),edge=a>0.5?0.72*Math.pow((a-0.5)/0.5,1.6):0,h=0.28+0.72*Math.max(mid,edge),e=document.createElement('i');e.style.setProperty('--h',h.toFixed(3));e.style.setProperty('--col',needleCol(t*50));box.append(e);bars.push(e)}})();
-  const litBars=(c,op)=>{const k=Math.round((Math.max(-50,Math.min(50,c))+50)/100*(BARS-1));bars.forEach((e,i)=>{const d=Math.abs(i-k);e.className=op==null?'':d===0?'on':d===1?'l1':d===2?'l2':''});$('#tnMeter .bars').style.opacity=op==null?1:op};
+  /* The bars fill from the middle (in tune) out to where the note is: a little flat lights a few bars on the left, very flat lights all of the left side, the same
+     for sharp on the right. The filled bars take the colour of the reading (blue when flat, green near tune, red when sharp). */
+  const litBars=(c,op)=>{
+    const mid=(BARS-1)/2,k=Math.round((Math.max(-45,Math.min(45,c))+45)/90*(BARS-1)),lo=Math.min(k,mid),hi=Math.max(k,mid),box=$('#tnMeter .bars');
+    bars.forEach((e,i)=>{e.className=op==null?'':(i>=lo&&i<=hi)?(i===k?'on tip':'on'):''});
+    box.style.setProperty('--fill',op==null?'transparent':needleCol(c));box.style.opacity=op==null?1:op;
+  };
   const setNeedle=(c,op)=>{const n=$('#tnNeedle');n.style.setProperty('--c',c);n.style.setProperty('--col',needleCol(c));n.style.opacity=op;$('#tnMeter').style.setProperty('--col',needleCol(c));litBars(c,op)};
   const idleMeter=()=>{$('#tnNeedle').style.opacity='.35';litBars(0,null)};
   window.__tuneMeter={set:setNeedle,idle:idleMeter};                      /* Drum mode (54-tune-drum.js) draws on the same meter */
@@ -1357,7 +1363,7 @@ const TuneStr=(()=>{
   const SMC=ET.createPitchSmoother(),SMS=ET.createPitchSmoother();let okState=false;
   const HOLD_MS=350;     /* very sensitive: speech and quiet singing count */
   let floor=0.0015;                                   /* running estimate of the room noise level */
-  const HOLD=5000;                                     /* after the sound stops, the last note stays on screen (dimmed) this long */
+  const HOLD=10000,SOFT=2500;                          /* after the sound stops the last note stays on screen for HOLD. For the first SOFT it looks exactly as when playing (no dimming, no change: a short gap or a decaying note never makes it blink); then it fades gently, and after HOLD it clears */
   const holdMs=()=>HOLD;
   /* Accidental spelling preference: sharps, flats, or custom per note. Saved on this device. */
   let SP={mode:'sharp',custom:{1:'#',3:'#',6:'#',8:'#',10:'#'}};
@@ -1389,7 +1395,7 @@ const TuneStr=(()=>{
     const c=Math.max(-50,Math.min(50,cents));
     setNeedle(c,1);
     $('#tnCents').textContent=(c>0?'+':'')+Math.round(c)+' cents';
-    t.classList.toggle('ok',Math.abs(cents)<=3);
+    okState=okState?Math.abs(cents)<=5:Math.abs(cents)<=3;t.classList.toggle('ok',okState);      /* green from 3 cents, until 5: the colour does not flicker at the edge */
   };
   /* Quiet gate. Real noise is rejected by the clarity test (noise scores far below it), so the gate stays very low
      and only learns the room from frames where no pitch was found. It never follows a held note, and it is capped. */
@@ -1419,7 +1425,7 @@ const TuneStr=(()=>{
       lastGood=now;view(n,n.cents,f);msg('');
     }else if(now-lastGood>HOLD_MS){
       hist=[];SMC.reset();
-      if(shown&&now-lastGood<holdMs()){$('#tune').classList.add('held');msg('Held')}   /* keep the last note on screen, dimmed */
+      if(shown&&now-lastGood<holdMs()){if(now-lastGood>SOFT)$('#tune').classList.add('held')}   /* keep the last note on screen: unchanged at first, then fading */
       else{view(null);msg(lv>g?'Not sure yet…':'Listening…')}
     }
   };
@@ -1458,6 +1464,7 @@ const TuneStr=(()=>{
       +r.excluded.map(x=>'<div class="wRow no"><b>✗ '+doName(x.doPc)+'</b><span>'+x.out.slice(0,3).map(nm).join(', ')+(x.out.length>3?' +'+(x.out.length-3):'')+' is not in '+doName(x.doPc)+' major. '+scaleNames(x.doPc).join(' ')+'</span></div>').join('');
   };
   $('#tnDoWhy').onclick=()=>whyOpen(true);$('#tnWX').onclick=$('#tnWBg').onclick=()=>whyOpen(false);
+  let okV=false;
   const vocalFrame=(now,r,loud)=>{
     const a4=+$('#tnRef').value||440;
     const st=VT.update(now,r?ET.freqToMidi(r.freq,a4):null,r?r.clarity:0);
@@ -1469,11 +1476,11 @@ const TuneStr=(()=>{
       if(st.status!=='unsure')feedDo(now,st.midi,st.confidence);
       if(now>=dShow){dShow=now+400;drawDo()}
       vocalView(n,st);
-      t.classList.toggle('ok',st.status==='tracking'&&Math.abs(st.cents)<=5);
+      okV=st.status==='tracking'&&(okV?Math.abs(st.cents)<=8:Math.abs(st.cents)<=5);t.classList.toggle('ok',okV);
       msg(st.status==='unsure'?'Not sure yet…':'');
       return}
     /* no sound: keep the last note on screen (dimmed) for the Hold time, then clear */
-    if(lastShown&&now-lastShownAt<holdMs()){vocalView(lastShown.n,lastShown.st);t.classList.add('held');t.classList.remove('ok');msg('Held');return}
+    if(lastShown&&now-lastShownAt<holdMs()){if(now-lastShownAt>SOFT)t.classList.add('held');return}      /* nothing is redrawn: the note stays exactly as it was, then fades */
     lastShown=null;vocalView(null);msg(loud?'Not sure yet…':'Listening…');
   };
   /* Guitar / Bass: find the nearest string of the chosen tuning and show how far off it is. */
@@ -1484,8 +1491,8 @@ const TuneStr=(()=>{
       const a4=+$('#tnRef').value||440,mm=SMS.update(ET.freqToMidi(r.freq,a4)),f=ET.midiToFreq(mm,a4);
       const ss=TuneStr.strings(),ns=ET.nearestString(mm,ss);
       sGood=now;sShown={f,idx:ns.idx,cents:ns.cents,m:ss[ns.idx]};stringView(sShown,false);return}
-    if(sShown&&now-sGood<holdMs()){stringView(sShown,true);return}
-    sShown=null;sHist=[];SMS.reset();stringView(null);msg(loud?'Not sure yet…':'Pluck a string…');
+    if(sShown&&now-sGood<holdMs()){if(now-sGood>SOFT)stringView(sShown,true);return}
+    sShown=null;sHist=[];SMS.reset();okState=false;stringView(null);msg(loud?'Not sure yet…':'Pluck a string…');
   };
   const stringView=(x,held)=>{
     const t=$('#tune');t.classList.toggle('held',!!held);
@@ -1559,7 +1566,7 @@ const TuneStr=(()=>{
       chLast=st;chAt=now;t.classList.remove('held');
       drawChord(lock?{chord:lock,confidence:lock.conf,candidates:[],locked:true}:{chord:st.chord,confidence:st.confidence,candidates:st.candidates,locked:false});
     }
-    else if(chLast&&now-chAt<holdMs()){t.classList.add('held');$('#tnChSub').textContent='Held'}
+    else if(chLast&&now-chAt<holdMs()){if(now-chAt>SOFT)t.classList.add('held')}
     else{chLast=null;lock=null;t.classList.remove('held');drawChord(null);msg('Listening…')}
     drawKeys(st.keys);
   };
