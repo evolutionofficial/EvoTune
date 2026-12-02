@@ -387,7 +387,7 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
   #tnRta .dBtns2 .pill,#tnSpl .dBtns2 .pill{padding:6px 12px;min-height:0;height:auto;font-size:12px;line-height:1.1}
   #tnRta .dBtns2{gap:6px}
   #tnRtaBox,#tnRta[data-v=sg] #tnRtaBox{grid-column:1;grid-row:1/span 8;width:100%;height:calc(100dvh - 160px)}
-  #tnRtaX{grid-column:1;grid-row:9;height:16px}
+  #tnRtaX{grid-column:1;grid-row:9;height:16px;width:100%}
   #tnRtaHint{display:none}
   /* level: the number on the left, the details on the right */
   #tune[data-mode=spl] #tnSpl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-auto-rows:min-content;align-content:center;align-content:safe center;align-items:center;justify-items:center;column-gap:22px;row-gap:5px;max-width:none}

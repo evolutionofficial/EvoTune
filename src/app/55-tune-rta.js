@@ -35,10 +35,12 @@ window.TuneRta=(()=>{
   if(window.TunePerf)window.TunePerf.on(()=>setup());
   const pushCol=rows=>{
     for(let y=0;y<ROWS;y++){const o=y*COLS*4;sgD.copyWithin(o,o+4,o+COLS*4)}
-    for(let r=0;r<ROWS;r++){const t=Math.round(pct(rows[r]+tR[r])*2.55)*3,o=((ROWS-1-r)*COLS+COLS-1)*4;sgD[o]=LUT[t];sgD[o+1]=LUT[t+1];sgD[o+2]=LUT[t+2];sgD[o+3]=255}
+    for(let r=0;r<ROWS;r++){const t=Math.round(pct(tl(rows[r],tR[r]))*2.55)*3,o=((ROWS-1-r)*COLS+COLS-1)*4;sgD[o]=LUT[t];sgD[o+1]=LUT[t+1];sgD[o+2]=LUT[t+2];sgD[o+3]=255}
     sgX.putImageData(sgI,0,0);
   };
   const applySpeed=()=>{R.set(ET.SPEEDS[speed]);RF.set(ET.SPEEDS[speed]);document.querySelectorAll('#tnRtaSp button').forEach(x=>x.classList.toggle('on',x.dataset.s===speed))};
+  /* the tilt is faded out for levels at the noise floor, so silence stays a flat line at the bottom instead of a ramp */
+  const tl=(db,t)=>t===0?db:db+t*Math.max(0,Math.min(1,(db+92)/12));
   /* Musical view. A flat spectrum of a real mix falls ~4.5 dB per octave, so bars, curves and the spectrogram are tilted by +4.5 dB/octave around 1 kHz
      (a mix then looks level, like pink noise does) and the curve is smoothed over a sixth of an octave in power, so the picture follows what the ear groups together. */
   const setTone=()=>{const mu=tone==='mu';
@@ -74,7 +76,7 @@ window.TuneRta=(()=>{
     const g=(n>40?1:2)*d,bw=(W-g*(n-1))/n,gr=c.createLinearGradient(0,h0,0,0);gr.addColorStop(0,C.acc);gr.addColorStop(0.7,C.acc);gr.addColorStop(1,'#ff5a4d');
     const rr=Math.min(bw/2,2.5*d);
     for(let i=0;i<n;i++){
-      const x=i*(bw+g),hh=Math.max(0,h0*pct(disp[i]+tB[i])/100);
+      const x=i*(bw+g),hh=Math.max(0,h0*pct(tl(disp[i],tB[i]))/100);
       c.fillStyle='rgba(240,160,75,.07)';c.beginPath();c.roundRect(x,0,bw,h0,rr);c.fill();
       if(hh>0.5){
         const top=i===topBand;
@@ -83,8 +85,8 @@ window.TuneRta=(()=>{
         c.beginPath();c.roundRect(x,h0-hh,bw,hh,[rr,rr,0,0]);c.fill();
         c.shadowBlur=0;c.globalAlpha=1;
       }
-      if(dispP[i]>BOT+3){const py=h0*(1-pct(dispP[i]+tB[i])/100);c.fillStyle=C.fg;c.globalAlpha=.9;c.fillRect(x,Math.min(h0-1.5*d,Math.max(0,py-1*d)),bw,1.5*d);c.globalAlpha=1}
-      if(ref&&ref.bars){const py=h0*(1-pct(ref.bars[i]+tB[i])/100);c.fillStyle='#5ad1ff';c.fillRect(x,Math.min(h0-2*d,Math.max(0,py-1*d)),bw,2*d)}
+      if(dispP[i]>BOT+3){const py=h0*(1-pct(tl(dispP[i],tB[i]))/100);c.fillStyle=C.fg;c.globalAlpha=.9;c.fillRect(x,Math.min(h0-1.5*d,Math.max(0,py-1*d)),bw,1.5*d);c.globalAlpha=1}
+      if(ref&&ref.bars){const py=h0*(1-pct(tl(ref.bars[i],tB[i]))/100);c.fillStyle='#5ad1ff';c.fillRect(x,Math.min(h0-2*d,Math.max(0,py-1*d)),bw,2*d)}
     }
     c.restore();
     if(mb){c.fillStyle=C.mut;c.font=(11*d)+'px system-ui,sans-serif';c.textBaseline='top';c.textAlign='center';
@@ -92,7 +94,7 @@ window.TuneRta=(()=>{
   };
   /* ---- Curve ---- */
   const path=(c,arr,W,h0,left)=>{
-    const X=i=>left+(W-left)*i/(ROWS-1),Y=i=>h0*(1-pct(arr[i]+tR[i])/100);
+    const X=i=>left+(W-left)*i/(ROWS-1),Y=i=>h0*(1-pct(tl(arr[i],tR[i]))/100);
     c.beginPath();c.moveTo(X(0),Y(0));
     for(let i=1;i<ROWS-1;i++){const mx=(X(i)+X(i+1))/2,my=(Y(i)+Y(i+1))/2;c.quadraticCurveTo(X(i),Y(i),mx,my)}
     c.lineTo(X(ROWS-1),Y(ROWS-1));
