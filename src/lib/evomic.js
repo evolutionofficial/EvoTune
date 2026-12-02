@@ -21,6 +21,7 @@ const EvoMic=(function(){
     const o=Object.assign({
       constraints:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}, /* raw signal: these distort pitch and level */
       fftSize:8192,smoothing:0,latencyHint:'interactive',
+      preferExternal:false,  /* use a USB / wired audio interface when one is connected, instead of the phone's own microphone */
       wakeLock:false,        /* keep the screen on while listening (a locked screen kills the microphone on phones) */
       watchdogMs:1000,       /* how often health is checked */
       deadAfterMs:4000,      /* this long of exact zeros = a dead stream, restart it */
@@ -42,6 +43,17 @@ const EvoMic=(function(){
       if(ctx){ctx.onstatechange=null;try{ctx.close()}catch(e){}}
       ctx=stream=an=buf=src=null;zeroMs=0;stallMs=0;lastCT=-1}
     async function gum(c){return G().navigator.mediaDevices.getUserMedia(c)}
+    /* Which input is the best one: a connected USB / wired interface wins over the phone's own microphone. Bluetooth headsets are left alone (their microphone is poor). */
+    const BUILTIN=/iphone|ipad|built[- ]?in|internal|speakerphone|earpiece|microphone array|front|back|rear|bottom|top/i,BT=/bluetooth|airpods|hands[- ]?free|headset hf/i;
+    const curId=st=>{try{return st.getAudioTracks()[0].getSettings().deviceId||''}catch(e){return ''}};
+    async function externalInput(){
+      try{const md=G().navigator.mediaDevices;if(!md||!md.enumerateDevices)return null;
+        const l=(await md.enumerateDevices()).filter(d=>d.kind==='audioinput'&&d.label&&d.deviceId!=='default'&&d.deviceId!=='communications'&&!BUILTIN.test(d.label)&&!BT.test(d.label));
+        return l.length?l[0]:null}catch(e){return null}}
+    async function preferExt(st){
+      try{const ext=await externalInput();if(!ext||ext.deviceId===curId(st))return st;
+        let n2;try{n2=await gum({audio:Object.assign({},o.constraints,{deviceId:{exact:ext.deviceId}})})}catch(e){return st}
+        st.getTracks().forEach(t=>{try{t.stop()}catch(e){}});return n2}catch(e){return st}}
     async function open(){
       const nav=G().navigator;
       if(!nav||!nav.mediaDevices||!nav.mediaDevices.getUserMedia){const e=new Error('unsupported');e.evo='unsupported';throw e}
@@ -49,6 +61,7 @@ const EvoMic=(function(){
       let st;
       try{st=await gum({audio:o.constraints})}
       catch(e){if(e&&(e.name==='OverconstrainedError'||e.name==='ConstraintNotSatisfiedError'||e.name==='TypeError'))st=await gum({audio:true});else throw e}
+      if(o.preferExternal)st=await preferExt(st);
       stream=st;
       let rate=0;try{rate=track().getSettings().sampleRate||0}catch(e){}
       const AC=G().AudioContext||G().webkitAudioContext;
@@ -112,7 +125,12 @@ const EvoMic=(function(){
       if(wanted){ensureLive();holdScreen()}};
     const onGesture=()=>{if(!wanted)return;if(state==='live'&&ctx&&ctx.state==='running')return;if(state==='blocked'||!stream)start();else ensureLive()};
     const onPageShow=()=>{if(wanted)ensureLive()};
-    const onDevice=()=>{if(wanted&&stream&&!trackOk())restart('device-change')};
+    let devT=0;
+    const onDevice=()=>{if(!wanted)return;if(stream&&!trackOk())return restart('device-change');
+      if(!o.preferExternal||!stream)return;
+      clearTimeout(devT);devT=setTimeout(async()=>{ /* give the system a moment to finish plugging in, then switch if a better input has appeared */
+        if(!wanted||!stream)return;const ext=await externalInput();
+        if(ext&&ext.deviceId!==curId(stream))restart('device-change')},700)};
     let bound=false;
     function bind(){
       if(bound)return;bound=true;const d=G().document,w=G().window||G();
@@ -142,6 +160,7 @@ const EvoMic=(function(){
       get on(){return !!an},                                   /* a stream exists (even if paused) */
       get running(){return !!ctx&&ctx.state==='running'&&trackOk()},
       get sampleRate(){return ctx?ctx.sampleRate:48000},
+      get deviceLabel(){try{return track().label||''}catch(e){return ''}},
       get trackRate(){try{return track().getSettings().sampleRate||0}catch(e){return 0}},
       get analyser(){return an},
       get audioContext(){return ctx}

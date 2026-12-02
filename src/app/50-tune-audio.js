@@ -2,7 +2,7 @@
    Raw signal on purpose (the library's default): echo cancellation, noise suppression and auto gain distort pitch and level.
    A 16384-sample block (about 0.35 s) is kept so that Drum mode can see a whole hit; the other modes only look at its newest samples.
    The screen stays on while the tuner listens, because a locked screen kills the microphone on phones. */
-const TuneMic=EvoMic.create({wakeLock:true,fftSize:16384});
+const TuneMic=EvoMic.create({wakeLock:true,fftSize:16384,preferExternal:true});
 
 /* Performance. Phones with a slow processor get a lighter analysis, not a lighter picture: the screens still draw every display frame
    at the screen's real pixel density and ease between results, only the maths behind them runs less often or on shorter blocks.

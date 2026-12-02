@@ -1107,6 +1107,7 @@ const EvoMic=(function(){
     const o=Object.assign({
       constraints:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}, /* raw signal: these distort pitch and level */
       fftSize:8192,smoothing:0,latencyHint:'interactive',
+      preferExternal:false,  /* use a USB / wired audio interface when one is connected, instead of the phone's own microphone */
       wakeLock:false,        /* keep the screen on while listening (a locked screen kills the microphone on phones) */
       watchdogMs:1000,       /* how often health is checked */
       deadAfterMs:4000,      /* this long of exact zeros = a dead stream, restart it */
@@ -1128,6 +1129,17 @@ const EvoMic=(function(){
       if(ctx){ctx.onstatechange=null;try{ctx.close()}catch(e){}}
       ctx=stream=an=buf=src=null;zeroMs=0;stallMs=0;lastCT=-1}
     async function gum(c){return G().navigator.mediaDevices.getUserMedia(c)}
+    /* Which input is the best one: a connected USB / wired interface wins over the phone's own microphone. Bluetooth headsets are left alone (their microphone is poor). */
+    const BUILTIN=/iphone|ipad|built[- ]?in|internal|speakerphone|earpiece|microphone array|front|back|rear|bottom|top/i,BT=/bluetooth|airpods|hands[- ]?free|headset hf/i;
+    const curId=st=>{try{return st.getAudioTracks()[0].getSettings().deviceId||''}catch(e){return ''}};
+    async function externalInput(){
+      try{const md=G().navigator.mediaDevices;if(!md||!md.enumerateDevices)return null;
+        const l=(await md.enumerateDevices()).filter(d=>d.kind==='audioinput'&&d.label&&d.deviceId!=='default'&&d.deviceId!=='communications'&&!BUILTIN.test(d.label)&&!BT.test(d.label));
+        return l.length?l[0]:null}catch(e){return null}}
+    async function preferExt(st){
+      try{const ext=await externalInput();if(!ext||ext.deviceId===curId(st))return st;
+        let n2;try{n2=await gum({audio:Object.assign({},o.constraints,{deviceId:{exact:ext.deviceId}})})}catch(e){return st}
+        st.getTracks().forEach(t=>{try{t.stop()}catch(e){}});return n2}catch(e){return st}}
     async function open(){
       const nav=G().navigator;
       if(!nav||!nav.mediaDevices||!nav.mediaDevices.getUserMedia){const e=new Error('unsupported');e.evo='unsupported';throw e}
@@ -1135,6 +1147,7 @@ const EvoMic=(function(){
       let st;
       try{st=await gum({audio:o.constraints})}
       catch(e){if(e&&(e.name==='OverconstrainedError'||e.name==='ConstraintNotSatisfiedError'||e.name==='TypeError'))st=await gum({audio:true});else throw e}
+      if(o.preferExternal)st=await preferExt(st);
       stream=st;
       let rate=0;try{rate=track().getSettings().sampleRate||0}catch(e){}
       const AC=G().AudioContext||G().webkitAudioContext;
@@ -1198,7 +1211,12 @@ const EvoMic=(function(){
       if(wanted){ensureLive();holdScreen()}};
     const onGesture=()=>{if(!wanted)return;if(state==='live'&&ctx&&ctx.state==='running')return;if(state==='blocked'||!stream)start();else ensureLive()};
     const onPageShow=()=>{if(wanted)ensureLive()};
-    const onDevice=()=>{if(wanted&&stream&&!trackOk())restart('device-change')};
+    let devT=0;
+    const onDevice=()=>{if(!wanted)return;if(stream&&!trackOk())return restart('device-change');
+      if(!o.preferExternal||!stream)return;
+      clearTimeout(devT);devT=setTimeout(async()=>{ /* give the system a moment to finish plugging in, then switch if a better input has appeared */
+        if(!wanted||!stream)return;const ext=await externalInput();
+        if(ext&&ext.deviceId!==curId(stream))restart('device-change')},700)};
     let bound=false;
     function bind(){
       if(bound)return;bound=true;const d=G().document,w=G().window||G();
@@ -1228,6 +1246,7 @@ const EvoMic=(function(){
       get on(){return !!an},                                   /* a stream exists (even if paused) */
       get running(){return !!ctx&&ctx.state==='running'&&trackOk()},
       get sampleRate(){return ctx?ctx.sampleRate:48000},
+      get deviceLabel(){try{return track().label||''}catch(e){return ''}},
       get trackRate(){try{return track().getSettings().sampleRate||0}catch(e){return 0}},
       get analyser(){return an},
       get audioContext(){return ctx}
@@ -1237,7 +1256,7 @@ const EvoMic=(function(){
 })();
 /* ===== src/app/01-core.js ===== */
 /* EvoTune shell: tiny helpers, preferences, theme, views, toast. (The tuner itself lives in 5x-tune-*.js.) */
-const APP_VER='15',APP_REL='0.6'; /* APP_VER = build (cache) number; APP_REL = the version people see */
+const APP_VER='16',APP_REL='0.6'; /* APP_VER = build (cache) number; APP_REL = the version people see */
 const $=s=>document.querySelector(s);
 const E=(t,c,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!=null)e.textContent=h;return e};
 const PREF=(()=>{const o={theme:'dark',lang:'en',meter:'needle'};try{Object.assign(o,JSON.parse(localStorage.getItem('evotune.prefs')||'{}'))}catch(e){}return o})();
@@ -1383,7 +1402,7 @@ $('#acX').onclick=()=>show('settings');
    Raw signal on purpose (the library's default): echo cancellation, noise suppression and auto gain distort pitch and level.
    A 16384-sample block (about 0.35 s) is kept so that Drum mode can see a whole hit; the other modes only look at its newest samples.
    The screen stays on while the tuner listens, because a locked screen kills the microphone on phones. */
-const TuneMic=EvoMic.create({wakeLock:true,fftSize:16384});
+const TuneMic=EvoMic.create({wakeLock:true,fftSize:16384,preferExternal:true});
 
 /* Performance. Phones with a slow processor get a lighter analysis, not a lighter picture: the screens still draw every display frame
    at the screen's real pixel density and ease between results, only the maths behind them runs less often or on shorter blocks.
@@ -1730,7 +1749,7 @@ const TuneStr=(()=>{
   /* The microphone starts by itself. If the browser blocks it, tapping the screen tries again. iOS also needs a
      touch before audio may run, so the first touch resumes it. */
   const MIC_MSG={recovering:'Reconnecting the microphone…',blocked:'Microphone is blocked. Allow it in the browser or iOS Settings, then tap the screen.',nodevice:'No microphone found. Plug one in, or tap the screen to retry.',unsupported:'This browser has no microphone access.',silent:'The microphone sends no sound. Make sure nothing covers it.'};
-  TuneMic.subscribe(s=>{if(s==='live')msg('Listening…');else if(MIC_MSG[s])msg(MIC_MSG[s])});
+  TuneMic.subscribe(s=>{if(s==='live')msg('Listening…'+(TuneMic.deviceLabel?' · '+TuneMic.deviceLabel:''));else if(MIC_MSG[s])msg(MIC_MSG[s])});
   /* EvoMic brings the microphone back by itself (ended track, suspended audio, background, calls, dead stream) and listens for taps. */
   const begin=async()=>{await TuneMic.start();if(!raf){hist=[];tick()}};
   $('#tnLib').onclick=()=>settingsOpen();

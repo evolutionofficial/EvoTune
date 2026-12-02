@@ -271,7 +271,7 @@
   /* The microphone starts by itself. If the browser blocks it, tapping the screen tries again. iOS also needs a
      touch before audio may run, so the first touch resumes it. */
   const MIC_MSG={recovering:'Reconnecting the microphone…',blocked:'Microphone is blocked. Allow it in the browser or iOS Settings, then tap the screen.',nodevice:'No microphone found. Plug one in, or tap the screen to retry.',unsupported:'This browser has no microphone access.',silent:'The microphone sends no sound. Make sure nothing covers it.'};
-  TuneMic.subscribe(s=>{if(s==='live')msg('Listening…');else if(MIC_MSG[s])msg(MIC_MSG[s])});
+  TuneMic.subscribe(s=>{if(s==='live')msg('Listening…'+(TuneMic.deviceLabel?' · '+TuneMic.deviceLabel:''));else if(MIC_MSG[s])msg(MIC_MSG[s])});
   /* EvoMic brings the microphone back by itself (ended track, suspended audio, background, calls, dead stream) and listens for taps. */
   const begin=async()=>{await TuneMic.start();if(!raf){hist=[];tick()}};
   $('#tnLib').onclick=()=>settingsOpen();
