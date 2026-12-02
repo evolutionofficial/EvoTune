@@ -2151,6 +2151,7 @@ window.TuneRta=(()=>{
   const SPf=()=>window.__tuneSP?window.__tuneSP():{mode:'sharp'};
   const sg=c=>(c>0?'+':c<0?'−':'')+Math.abs(c);
   const hz=f=>f>=1000?(f/1000).toFixed(2)+' kHz':Math.round(f)+' Hz';
+  const BGRID=[20,50,100,200,500,1000,2000,5000,10000,20000];   /* the labels under the bars: the usual 1-2-5 frequencies */
   const fmtF=f=>f>=1000?(f/1000)+'k':String(f);
   /* spectrogram: one column of colour per analysis, kept as pixels and scrolled left */
   const sgC=document.createElement('canvas');sgC.height=ROWS;const sgX=sgC.getContext('2d');let sgI,sgD;
@@ -2171,7 +2172,7 @@ window.TuneRta=(()=>{
   const build=k=>{
     n=k;lay=ET.layout(n);R=ET.createRta({n});applySpeed();ref&&(ref.bars=null);refBtn();
     disp=new Float64Array(n).fill(BOT);dispP=new Float64Array(n).fill(BOT);target=null;topBand=-1;
-    const lab=[[20,'20'],[100,'100'],[500,'500'],[2000,'2k'],[8000,'8k'],[20000,'20k']];
+    const lab=BGRID.map(f=>[f,fmtF(f)]);
     axis.innerHTML=lab.map(([f,t])=>{let b=0;for(let i=1;i<n;i++)if(Math.abs(Math.log(lay.centers[i]/f))<Math.abs(Math.log(lay.centers[b]/f)))b=i;return '<span style="left:'+((b+0.5)/n*100).toFixed(2)+'%">'+t+'</span>'}).join('');
     document.querySelectorAll('#tnRtaSeg button').forEach(x=>x.classList.toggle('on',+x.dataset.n===n));
     $('#tnRtaFz').classList.remove('on');
@@ -2207,7 +2208,7 @@ window.TuneRta=(()=>{
     }
     c.restore();
     if(mb){c.fillStyle=C.mut;c.font=(11*d)+'px system-ui,sans-serif';c.textBaseline='top';c.textAlign='center';
-      for(const f of [20,100,500,2000,8000,20000]){let b=0;for(let i=1;i<n;i++)if(Math.abs(Math.log(lay.centers[i]/f))<Math.abs(Math.log(lay.centers[b]/f)))b=i;c.fillText(fmtF(f),(b+0.5)/n*W,h0+3*d)}}
+      for(const f of BGRID){let b=0;for(let i=1;i<n;i++)if(Math.abs(Math.log(lay.centers[i]/f))<Math.abs(Math.log(lay.centers[b]/f)))b=i;c.fillText(fmtF(f),(b+0.5)/n*W,h0+3*d)}}
   };
   /* ---- Curve ---- */
   const path=(c,arr,W,h0,left)=>{
