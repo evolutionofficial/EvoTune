@@ -54,6 +54,8 @@
     </div>
     <div id="tnSpl">
       <div class="dSeg mtSw" role="group" aria-label="Meter type"><button data-go="rta" type="button">Spectrum</button><button data-go="spl" type="button" class="on">Level</button></div>
+      <div class="dSeg" id="tnSplMt" role="group" aria-label="Meter"><button data-mt="db" type="button" class="on">dB SPL</button><button data-mt="vu" type="button">VU</button></div>
+      <div id="tnSplVu"><div id="tnVuBox"><canvas id="tnVuCv" aria-hidden="true"></canvas></div><div id="tnVuRead"><b id="tnVuN">–</b><span>VU</span><small id="tnVuPk">Peak –</small></div><div class="dSeg" id="tnVuRef" role="group" aria-label="0 VU level"><button data-r="-20" type="button">−20</button><button data-r="-18" type="button">−18</button><button data-r="-14" type="button">−14</button></div><div id="tnVuHint">0 VU = a steady tone at the chosen dBFS. Reads the signal level into the phone, not sound pressure.</div></div>
       <div id="tnSplTop"><b id="tnSplDb">–</b><span id="tnSplU">dB(A)</span></div>
       <div id="tnSplSub"><span id="tnSplT">Fast</span><span id="tnSplCal">Not calibrated</span></div>
       <div id="tnSplBar" aria-hidden="true"><i></i><u></u></div>

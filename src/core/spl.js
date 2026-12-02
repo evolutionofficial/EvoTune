@@ -96,3 +96,26 @@ export function createSpl(opts = {}) {
     reset() { sum = 0; cnt = 0; mx = -Infinity; mn = Infinity; pk = 0; warm = 0; clipAt = -1e9; },
   };
 }
+
+// VU meter: the classic average-responding level meter. The signal is rectified and averaged with the VU ballistics (the needle reaches 99 % of a
+// steady level in 300 ms; this model has no overshoot). 0 VU is a steady sine whose RMS is refDb dBFS (-18 is the usual studio alignment).
+// It reads the signal as it is (no weighting), in dBFS terms, so it is independent of the SPL calibration.
+// push(samples, nowMs) -> { vu, peak, clip }: vu = needle position in VU, peak = highest sample since the last reset in dBFS, clip = last time a sample came within 1 % of full scale.
+export function createVu(opts = {}) {
+  const o = Object.assign({ refDb: -18 }, opts), TAU = 0.065, FORM = 1.1107;       // 1 - exp(-0.3 / 0.065) = 99 %; a sine's RMS is 1.1107 x its rectified average
+  let avg = 0, first = true, tLast = 0, pk = 0, clipAt = -1e9;
+  const state = () => ({ vu: 20 * Math.log10(Math.max(avg * FORM, 1e-7)) - o.refDb, peak: 20 * Math.log10(Math.max(pk, 1e-7)), clip: clipAt });
+  return {
+    push(x, now) {
+      if (!x.length) return state();
+      let a = 0, p = 0; for (let i = 0; i < x.length; i++) { const v = Math.abs(x[i]); a += v; if (v > p) p = v; }
+      a /= x.length;
+      const dt = first ? 0 : Math.min(0.5, Math.max(0.001, (now - tLast) / 1000)); first = false; tLast = now;
+      avg = dt === 0 ? a : avg + (a - avg) * (1 - Math.exp(-dt / TAU));
+      if (p > pk) pk = p; if (p >= 0.99) clipAt = now;
+      return state();
+    },
+    set(k, v) { if (k === 'refDb') o.refDb = v; },
+    reset() { pk = 0; clipAt = -1e9; },
+  };
+}

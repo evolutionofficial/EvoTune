@@ -314,3 +314,13 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
 
 .mtSw{align-self:center}
 #tnRta[data-v=sg] #tnRtaBox{height:300px}
+#tnSpl[data-meter=vu] #tnSplTop,#tnSpl[data-meter=vu] #tnSplSub,#tnSpl[data-meter=vu] #tnSplBar,#tnSpl[data-meter=vu] #tnSplCv,#tnSpl[data-meter=vu] #tnSplStats,#tnSpl[data-meter=vu] .dBtns2:has(#tnSplW),#tnSpl[data-meter=vu] #tnSplCb{display:none}
+#tnSpl:not([data-meter=vu]) #tnSplVu{display:none}
+#tnSplVu{display:flex;flex-direction:column;align-items:center;gap:10px;width:100%}
+#tnVuBox{position:relative;width:min(94vw,420px);height:min(60vw,250px)}
+#tnVuCv{position:absolute;inset:0;width:100%;height:100%;display:block;border-radius:14px}
+#tnVuRead{display:flex;align-items:baseline;gap:8px;min-height:44px}
+#tnVuN{font-size:40px;line-height:1.1;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+#tnVuRead span{font-size:18px;color:var(--mut)}
+#tnVuRead small{font-size:12px;color:var(--mut);margin-left:8px;font-variant-numeric:tabular-nums}
+#tnVuHint{font-size:12px;color:var(--mut);text-align:center;max-width:34ch;line-height:1.4}

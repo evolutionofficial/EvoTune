@@ -1029,7 +1029,30 @@ function createSpl(opts = {}) {
   };
 }
 
-return {createWeighting,DEFAULT_OFFSET,createSpl};
+// VU meter: the classic average-responding level meter. The signal is rectified and averaged with the VU ballistics (the needle reaches 99 % of a
+// steady level in 300 ms; this model has no overshoot). 0 VU is a steady sine whose RMS is refDb dBFS (-18 is the usual studio alignment).
+// It reads the signal as it is (no weighting), in dBFS terms, so it is independent of the SPL calibration.
+// push(samples, nowMs) -> { vu, peak, clip }: vu = needle position in VU, peak = highest sample since the last reset in dBFS, clip = last time a sample came within 1 % of full scale.
+function createVu(opts = {}) {
+  const o = Object.assign({ refDb: -18 }, opts), TAU = 0.065, FORM = 1.1107;       // 1 - exp(-0.3 / 0.065) = 99 %; a sine's RMS is 1.1107 x its rectified average
+  let avg = 0, first = true, tLast = 0, pk = 0, clipAt = -1e9;
+  const state = () => ({ vu: 20 * Math.log10(Math.max(avg * FORM, 1e-7)) - o.refDb, peak: 20 * Math.log10(Math.max(pk, 1e-7)), clip: clipAt });
+  return {
+    push(x, now) {
+      if (!x.length) return state();
+      let a = 0, p = 0; for (let i = 0; i < x.length; i++) { const v = Math.abs(x[i]); a += v; if (v > p) p = v; }
+      a /= x.length;
+      const dt = first ? 0 : Math.min(0.5, Math.max(0.001, (now - tLast) / 1000)); first = false; tLast = now;
+      avg = dt === 0 ? a : avg + (a - avg) * (1 - Math.exp(-dt / TAU));
+      if (p > pk) pk = p; if (p >= 0.99) clipAt = now;
+      return state();
+    },
+    set(k, v) { if (k === 'refDb') o.refDb = v; },
+    reset() { pk = 0; clipAt = -1e9; },
+  };
+}
+
+return {createWeighting,DEFAULT_OFFSET,createSpl,createVu};
 })();
 const __m_loud=(()=>{
 // Loud, clear output for the reference sounds (string notes and the chord chart), made for noisy rooms.
@@ -2357,16 +2380,40 @@ window.TuneRta=(()=>{
    Calibrate sets it against a reference meter. Maths is src/core/spl.js; this file is the screen. */
 window.TuneSpl=(()=>{
   const $=s=>document.querySelector(s),KEY='evotune.spl',LO=30,HI=130,HIST=600;
-  const S={w:'A',t:'F',offset:ET.DEFAULT_OFFSET,cal:false};
-  try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j&&typeof j==='object'){if(['A','C','Z'].includes(j.w))S.w=j.w;if(['F','S'].includes(j.t))S.t=j.t;if(isFinite(j.offset)&&j.offset>60&&j.offset<180){S.offset=j.offset;S.cal=!!j.cal}}}catch(e){}
+  const S={w:'A',t:'F',offset:ET.DEFAULT_OFFSET,cal:false,mt:'db',vr:-18};
+  try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j&&typeof j==='object'){if(['A','C','Z'].includes(j.w))S.w=j.w;if(['F','S'].includes(j.t))S.t=j.t;if(j.mt==='vu')S.mt='vu';if([-20,-18,-14].includes(j.vr))S.vr=j.vr;if(isFinite(j.offset)&&j.offset>60&&j.offset<180){S.offset=j.offset;S.cal=!!j.cal}}}catch(e){}
   const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
-  let M=null,sr=0,on=false,tLast=0,tHist=0,last=null,ref=94,hist=[];
+  let M=null,V=null,sr=0,on=false,tLast=0,tHist=0,last=null,ref=94,hist=[];
   const cv=$('#tnSplCv'),cx=cv.getContext('2d');
   const f1=v=>isFinite(v)?v.toFixed(1):'–';
   const pct=d=>Math.max(0,Math.min(100,(d-LO)/(HI-LO)*100));
   const zone=d=>d<70?'#7ddc8a':d<85?'var(--fg)':d<100?'#ff9a2e':'#ff5a4d';
-  const mk=()=>{M=ET.createSpl({sr,weighting:S.w,time:S.t,offset:S.offset})};
+  const mk=()=>{M=ET.createSpl({sr,weighting:S.w,time:S.t,offset:S.offset});V=ET.createVu({refDb:S.vr})};
+  /* VU: a needle on an analog-style face. The scale is the classic one (0 VU about two thirds of the way round, red above it). */
+  const vcv=$('#tnVuCv'),vx=vcv.getContext('2d'),VU_LO=-20,VU_HI=3,vpos=v=>{const l=Math.pow(10,Math.max(VU_LO-3,Math.min(VU_HI+1.5,v))/20),a=Math.pow(10,VU_LO/20),b=Math.pow(10,VU_HI/20);return Math.max(-0.06,Math.min(1.06,(l-a)/(b-a)))};
+  let vuNow=VU_LO,vuClip=-1e9;
+  const drawVu=now=>{
+    const w=vcv.clientWidth,h=vcv.clientHeight;if(!w||!h)return;
+    const d=Math.min(3,window.devicePixelRatio||1);if(vcv.width!==Math.round(w*d)||vcv.height!==Math.round(h*d)){vcv.width=Math.round(w*d);vcv.height=Math.round(h*d)}
+    const W=vcv.width,H=vcv.height,cs=getComputedStyle($('#tune')),acc=cs.getPropertyValue('--acc').trim()||'#f0a04b',fg=cs.getPropertyValue('--fg').trim()||'#fff',mut=cs.getPropertyValue('--mut').trim()||'#999';
+    vx.clearRect(0,0,W,H);
+    const g=vx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#2a2118');g.addColorStop(1,'#15110d');vx.fillStyle=g;vx.beginPath();vx.roundRect(0,0,W,H,14*d);vx.fill();
+    const px=W/2,py=H*1.12,R=H*0.98,A0=-52*Math.PI/180,A1=52*Math.PI/180,ang=p=>A0+(A1-A0)*p,pt=(p,r)=>[px+Math.sin(ang(p))*r,py-Math.cos(ang(p))*r];
+    vx.lineCap='butt';
+    vx.lineWidth=7*d;vx.strokeStyle='rgba(255,255,255,.22)';vx.beginPath();vx.arc(px,py,R*0.8,ang(0)-Math.PI/2,ang(vpos(0))-Math.PI/2);vx.stroke();
+    vx.strokeStyle='#ff5a4d';vx.beginPath();vx.arc(px,py,R*0.8,ang(vpos(0))-Math.PI/2,ang(1)-Math.PI/2);vx.stroke();
+    vx.font=(11*d)+'px system-ui,sans-serif';vx.textAlign='center';vx.textBaseline='middle';vx.fillStyle=mut;vx.lineWidth=1.5*d;
+    for(const v of [-20,-10,-7,-5,-3,-2,-1,0,1,2,3]){const p=vpos(v),a=pt(p,R*0.8-6*d),b=pt(p,R*0.8-(v%5===0||v===-7||v===-3?16:11)*d),t=pt(p,R*0.8-28*d);vx.strokeStyle=v>=0?'#ff5a4d':mut;vx.beginPath();vx.moveTo(a[0],a[1]);vx.lineTo(b[0],b[1]);vx.stroke();if([-20,-10,-7,-5,-3,0,3].includes(v)){vx.fillStyle=v>=0?'#ff8a7d':mut;vx.fillText((v>0?'+':v<0?'−':'')+Math.abs(v),t[0],t[1])}}
+    vx.fillStyle=mut;vx.font=(13*d)+'px system-ui,sans-serif';vx.fillText('VU',px,H*0.74);
+    const p=vpos(vuNow),tip=pt(p,R*0.86),base=pt(p,R*0.2);
+    vx.strokeStyle='rgba(0,0,0,.45)';vx.lineWidth=3.2*d;vx.beginPath();vx.moveTo(base[0]+2*d,base[1]+2*d);vx.lineTo(tip[0]+2*d,tip[1]+2*d);vx.stroke();
+    vx.strokeStyle=fg;vx.lineWidth=2*d;vx.beginPath();vx.moveTo(base[0],base[1]);vx.lineTo(tip[0],tip[1]);vx.stroke();
+    vx.fillStyle=now-vuClip<1500?'#ff3b30':'rgba(255,255,255,.14)';vx.beginPath();vx.arc(W-18*d,18*d,6*d,0,7);vx.fill();
+  };
+  const vuShow=o=>{vuNow=o.vu;vuClip=o.clip;const t=Math.abs(o.vu)<99?(o.vu>=0?'+':'−')+Math.abs(o.vu).toFixed(1):'–';$('#tnVuN').textContent=o.vu<-60?'–':t;$('#tnVuPk').textContent='Peak '+(o.peak>-100?(o.peak.toFixed(1).replace('-','−')+' dBFS'):'–')};
+  const meterUi=()=>{$('#tnSpl').dataset.meter=S.mt;document.querySelectorAll('#tnSplMt button').forEach(b=>b.classList.toggle('on',b.dataset.mt===S.mt));document.querySelectorAll('#tnVuRef button').forEach(b=>b.classList.toggle('on',+b.dataset.r===S.vr))};
   const labels=()=>{
+    meterUi();
     document.querySelectorAll('#tnSplW button').forEach(b=>b.classList.toggle('on',b.dataset.w===S.w));
     document.querySelectorAll('#tnSplTm button').forEach(b=>b.classList.toggle('on',b.dataset.t===S.t));
     $('#tnSplU').textContent=S.w==='Z'?'dB':'dB('+S.w+')';
@@ -2398,7 +2445,8 @@ window.TuneSpl=(()=>{
     if(!M||rate!==sr){sr=rate;mk()}
     const dt=tLast?now-tLast:0;tLast=now;
     const m=Math.max(256,Math.min(b.length,dt?Math.round(dt/1000*sr):2048));
-    last=M.push(b.subarray(b.length-m),now);
+    const blk=b.subarray(b.length-m);last=M.push(blk,now);
+    vuShow(V.push(blk,now));if(S.mt==='vu')drawVu(now);
     show(last,now);
     if(now-tHist>100){tHist=now;if(isFinite(last.db)){hist.push(Math.max(LO-5,Math.min(HI+5,last.db)));if(hist.length>HIST)hist.shift()}drawHist()}
   };
@@ -2406,7 +2454,9 @@ window.TuneSpl=(()=>{
   const setOpt=(k,v)=>{S[k]=v;save();if(M)M.set(k==='w'?'weighting':'time',v);if(k==='w'){hist=[];}labels()};
   $('#tnSplW').onclick=e=>{const b=e.target.closest('button');if(b&&b.dataset.w!==S.w)setOpt('w',b.dataset.w)};
   $('#tnSplTm').onclick=e=>{const b=e.target.closest('button');if(b&&b.dataset.t!==S.t)setOpt('t',b.dataset.t)};
-  $('#tnSplRs').onclick=()=>{if(M)M.reset();hist=[]};
+  $('#tnSplRs').onclick=()=>{if(M)M.reset();if(V)V.reset();hist=[]};
+  $('#tnSplMt').onclick=e=>{const b=e.target.closest('button');if(b&&b.dataset.mt!==S.mt){S.mt=b.dataset.mt;save();meterUi()}};
+  $('#tnVuRef').onclick=e=>{const b=e.target.closest('button');if(b){S.vr=+b.dataset.r;save();if(V){V.set('refDb',S.vr);V.reset()}meterUi()}};
   /* calibrate: enter what a reference meter reads; the offset moves so the meter shows exactly that now */
   const refDraw=()=>{$('#tnSplRef').textContent=ref.toFixed(1)};
   const open=o=>{$('#tnSplSh').hidden=!o;$('#tnSplBg').hidden=!o;if(o){ref=Math.round((last&&isFinite(last.db)?last.db:94)*2)/2;refDraw()}};

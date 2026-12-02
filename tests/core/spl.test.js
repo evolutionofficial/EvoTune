@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createWeighting, createSpl, DEFAULT_OFFSET } from '../../src/core/spl.js';
+import { createWeighting, createSpl, createVu, DEFAULT_OFFSET } from '../../src/core/spl.js';
 
 // IEC 61672 nominal responses (dB), the part of the curves a phone can show
 const A = { 63: -26.2, 125: -16.1, 250: -8.6, 500: -3.2, 1000: 0, 2000: 1.2, 4000: 1.0, 8000: -1.1, 16000: -6.6 };
@@ -78,4 +78,23 @@ describe('level meter', () => {
     expect(DEFAULT_OFFSET).toBeGreaterThan(90);
     expect(DEFAULT_OFFSET).toBeLessThan(140);
   });
+});
+
+describe('VU meter', () => {
+  const run = (vu, amp, sec, f = 1000, sr = 48000) => { let o, t = 0; const blk = 480, x = sine(f, amp, sr, sec); for (let i = 0; i + blk <= x.length; i += blk) { o = vu.push(x.subarray(i, i + blk), t); t += 10; } return o; };
+  const amp0 = Math.SQRT2 * Math.pow(10, -18 / 20);                    // a sine at -18 dBFS RMS
+  it('a steady sine at -18 dBFS RMS reads 0 VU, and each 6 dB moves it 6 VU', () => {
+    expect(Math.abs(run(createVu(), amp0, 1).vu)).toBeLessThan(0.2);
+    expect(Math.abs(run(createVu(), amp0 * 2, 1).vu - 6.02)).toBeLessThan(0.2);
+    expect(Math.abs(run(createVu(), amp0 / 2, 1).vu + 6.02)).toBeLessThan(0.2);
+  });
+  it('reads the same at a low and a high frequency', () => { expect(Math.abs(run(createVu(), amp0, 1, 100).vu)).toBeLessThan(0.5); expect(Math.abs(run(createVu(), amp0, 1, 3000).vu)).toBeLessThan(0.3); });
+  it('the needle reaches 99 % of the level in about 300 ms (not much faster, not slower)', () => {
+    const quiet = () => { const v = createVu(); v.push(new Float32Array(480), 0); return v; };
+    const vu = quiet(), o = run(vu, amp0, 0.3), lin = Math.pow(10, o.vu / 20);
+    expect(lin).toBeGreaterThan(0.97); expect(lin).toBeLessThan(1.001);
+    expect(Math.pow(10, run(quiet(), amp0, 0.1).vu / 20)).toBeLessThan(0.85);
+  });
+  it('the reference level can be moved (0 VU = -20 dBFS)', () => { expect(Math.abs(run(createVu({ refDb: -20 }), Math.SQRT2 * Math.pow(10, -20 / 20), 1).vu)).toBeLessThan(0.2); });
+  it('peak and clip', () => { const v = createVu(); const o = run(v, 1.0, 0.2); expect(o.clip).toBeGreaterThan(0); expect(Math.abs(o.peak)).toBeLessThan(0.1); });
 });
