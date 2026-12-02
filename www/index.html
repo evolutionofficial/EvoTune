@@ -618,6 +618,102 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
 #tnVuRead span{font-size:18px;color:var(--mut)}
 #tnVuRead small{font-size:12px;color:var(--mut);margin-left:8px;font-variant-numeric:tabular-nums}
 #tnVuHint{font-size:12px;color:var(--mut);text-align:center;max-width:34ch;line-height:1.4}
+
+/* ---- Phone held sideways. Only here: portrait keeps the layout above, and turning the phone back restores it by itself (the browser re-reads these rules).
+   The header and the modes share one row, the body becomes two columns (what you read on the left or right, what you press on the other side). ---- */
+@media (orientation:landscape) and (max-height:520px){
+  #tune.on{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+  #tune>.hd{grid-area:1/1;min-height:0;padding:4px 10px}
+  #tune>.hd .wm .by{display:none}
+  #tune>.hd .wm span{font-size:22px}
+  #tune>.hd #tnLib{display:none}
+  #tnModes{grid-area:1/2;padding:6px 10px 6px 0;align-self:center}
+  #tnModes button{padding:7px 12px;font-size:13px}
+  #tnBody{grid-area:2/1/3/3;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-auto-rows:min-content;align-content:center;align-content:safe center;align-items:center;justify-items:center;column-gap:22px;row-gap:4px;padding:0 14px 4px}
+  #tnBody::before,#tnBody::after{display:none}
+  #tnBody>*{grid-column:1/-1;min-width:0}
+  #tnBar{grid-area:3/1/4/3;padding:4px 14px calc(4px + env(safe-area-inset-bottom));gap:6px 8px}
+  #tnBar button,#tnBar select{min-height:0;height:auto;padding-top:7px;padding-bottom:7px;line-height:1.1;font-size:14px}
+  #tnMsg,#tnDbg{grid-column:1/-1}
+  /* chromatic, guitar, bass, vocal: the note on the left, the meter on the right */
+  #tnNote{grid-column:1;grid-row:1;justify-self:center}
+  #tnConf{grid-column:1;grid-row:2}
+  #tnHz{grid-column:1;grid-row:2}
+  #tnCents{grid-column:1;grid-row:3}
+  #tnMeter{grid-column:2;grid-row:1/span 3;width:min(44vw,330px);margin:0;justify-self:start}
+  #tnName{font-size:min(24vw,110px,30dvh)}
+  #tnOct{font-size:min(7vw,32px)}
+  #tnStr{grid-column:1/-1;grid-row:4;gap:6px}
+  #tnStr button{padding:7px 6px}
+  #tnStrHint{grid-column:1/-1;grid-row:5;margin-top:0}
+  #tune[data-mode=vocal] #tnName{font-size:min(18vw,80px,22dvh)}
+  #tune[data-mode=vocal] #tnConf{grid-column:1;grid-row:2;font-size:34px}
+  #tune[data-mode=vocal] #tnMeter{grid-column:1;grid-row:3;width:min(36vw,220px)}
+  #tune[data-mode=vocal] #tnDo{grid-column:2;grid-row:1/span 2;margin:0}
+  #tune[data-mode=vocal] #tnPiano{grid-column:2;grid-row:3;max-width:none;width:100%;gap:4px;margin:0}
+  #tnDoChips{min-height:40px}#tnDoChips button{padding:5px 12px;font-size:20px}
+  #tnPiano .k{height:32px;font-size:14px}#tnPiano .pWhite .k{height:38px}
+  /* chord: the name on the left, readings on the right */
+  #tnChord{display:none;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;justify-items:center;column-gap:22px;row-gap:4px}
+  #tune[data-mode=chord] #tnChord{display:grid}
+  #tnCh{grid-column:1;grid-row:1/span 3;font-size:min(24vw,120px,34dvh)}
+  #tnChSub,#tnChSug,#tnChCand,#tnKeyH,#tnKey{grid-column:2}
+  #tnKeyH{margin-top:2px}
+  /* drum: the kit as big as the height allows */
+  #tnKitPick{flex-direction:row;flex-wrap:wrap;justify-content:center;max-width:none;gap:6px 14px}
+  #tnKitImg{width:auto;height:calc(100dvh - 140px);aspect-ratio:786/556;max-width:none}
+  #tnKitImg img{width:100%;height:100%;max-width:none;max-height:none}
+  #tnDrumTop,#tnDrumTg,#tnLugs{max-width:none}
+  #tune[data-mode=drum][data-dscreen=drum] #tnDrumTop{grid-column:1;grid-row:1/span 4}
+  #tune[data-mode=drum][data-dscreen=drum] #tnDrumTg{grid-column:2;grid-row:1/span 4}
+  #tune[data-mode=drum][data-view=lugs] #tnLugs{grid-column:1/-1}
+  /* spectrum: the picture takes most of the width, the controls stand beside it */
+  #tune[data-mode=rta] #tnRta{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);grid-auto-rows:min-content;align-content:center;align-content:safe center;align-items:center;justify-items:stretch;column-gap:14px;row-gap:5px;max-width:none}
+  #tnRta>*{grid-column:2;min-width:0}
+  #tnRta>.mtSw{grid-row:1}
+  #tnRtaPk{grid-row:2;justify-self:center;transform:scale(.8);transform-origin:center;margin:-4px 0}
+  #tnRtaView{grid-row:3}#tnRtaSeg{grid-row:4}#tnRtaSp{grid-row:5}
+  #tnRta>.dBtns2:nth-of-type(1){grid-row:6}
+  #tnRta>.dBtns2:nth-of-type(2){grid-row:7}
+  #tnRta .dSeg,#tnSpl .dSeg{padding:2px}
+  #tnRta .dSeg button{padding:5px 8px;font-size:13px}
+  #tnRtaPk{display:flex;align-items:baseline;gap:8px;flex-wrap:nowrap;white-space:nowrap}#tnRtaPk b{font-size:24px}#tnRtaPk span{font-size:12px}#tnRtaPk small{font-size:10px}
+  #tnRta .dBtns2 .pill,#tnSpl .dBtns2 .pill{padding:6px 12px;min-height:0;height:auto;font-size:12px;line-height:1.1}
+  #tnRta .dBtns2{gap:6px}
+  #tnRtaBox,#tnRta[data-v=sg] #tnRtaBox{grid-column:1;grid-row:1/span 7;width:100%;height:calc(100dvh - 160px)}
+  #tnRtaX{grid-column:1;grid-row:8;height:16px}
+  #tnRtaHint{display:none}
+  /* level: the number on the left, the details on the right */
+  #tune[data-mode=spl] #tnSpl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-auto-rows:min-content;align-content:center;align-content:safe center;align-items:center;justify-items:center;column-gap:22px;row-gap:5px;max-width:none}
+  #tnSpl>*{grid-column:2;min-width:0}
+  #tnSplMt{grid-row:1}
+  #tnSpl>.mtSw{grid-row:2}
+  #tnSplTop{grid-column:1;grid-row:1/span 2}
+  #tnSplSub{grid-column:1;grid-row:3}
+  #tnSplBar{grid-column:1;grid-row:4;width:100%}
+  #tnSplCv{grid-column:1;grid-row:5;width:100%;height:60px}
+  #tnSplStats{grid-row:3;width:100%}
+  #tnSplWarn{grid-row:4;min-height:0;font-size:12px}
+  #tnSpl .dSeg button,#tnSpl .dBtns2 button{padding:6px 10px;font-size:13px}
+  #tnSplStats div{padding:4px}#tnSplStats b{font-size:16px}
+  #tnSpl>.dBtns2{grid-row:5}#tnSpl>.dBtns2+.dBtns2{grid-row:6}
+  #tnSplDb{font-size:min(20vw,92px,24dvh)}
+  #tnSpl[data-meter=vu] #tnSplVu{display:contents}
+  #tnSpl[data-meter=vu] #tnVuBox{grid-column:1;grid-row:1/span 6;width:100%;height:min(46dvh,300px)}
+  #tnVuRead{grid-column:2;grid-row:3}
+  #tnVuRef{grid-column:2;grid-row:4}
+  #tnVuHint{grid-column:2;grid-row:5}
+}
+/* the smallest phones held sideways (375 px high and under): a little tighter again */
+@media (orientation:landscape) and (max-height:400px){
+  #tnStrHint,#tnDoS{display:none}
+  #tnName{font-size:min(22vw,96px,26dvh)}
+  #tune[data-mode=vocal] #tnName{font-size:min(16vw,70px,20dvh)}
+  #tune[data-mode=vocal] #tnConf{font-size:28px}
+  #tnPiano .k{height:28px}#tnPiano .pWhite .k{height:34px}
+  #tnRta .dSeg button{padding:4px 8px}
+  #tnRtaBox,#tnRta[data-v=sg] #tnRtaBox{height:calc(100dvh - 150px)}
+}
 </style>
 </head>
 <body>
