@@ -4,7 +4,7 @@
 //   tune.css = src/styles/50-tune.css
 // The tuner code is the same code as the EvoTune app, so a fix here is a fix there. Copy both files into the host app's www/.
 import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-const order = ['fft', 'notes', 'pitch', 'vocal', 'tunings', 'source', 'smooth', 'chord', 'scale', 'drum', 'drumprofile', 'rta', 'spl', 'loud'];
+const order = ['fft', 'notes', 'pitch', 'vocal', 'tunings', 'source', 'smooth', 'chordfe', 'chordnet', 'chord', 'scale', 'drum', 'drumprofile', 'rta', 'spl', 'loud'];
 const mods = order.map((f) => {
   let src = readFileSync(`src/core/${f}.js`, 'utf8');
   src = src.replace(/^import \{([^}]*)\} from '\.\/(\w+)\.js';?$/gm, (_, names, mod) => `const {${names}} = __m_${mod};`);

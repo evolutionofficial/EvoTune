@@ -353,13 +353,86 @@ function createPitchSmoother(opts = {}) {
 
 return {createPitchSmoother};
 })();
+const __m_chordfe=(()=>{
+// Front-end of the chord detector: one windowed FFT -> (1) peak chroma, (2) global tuning offset, (3) NNLS note activations.
+// All four chroma vectors are 12 numbers (C..B): 'all' notes and 'bass' (below about 260 Hz / MIDI 55).
+const { fft } = __m_fft;
+const M0 = 33, BPS = 3, NB = (100 - M0) * BPS + 1, N0 = 36, N1 = 91, NN = N1 - N0 + 1;   // log-frequency grid (3 bins per semitone) and the notes the dictionary can explain
+let DICT = null;
+function buildDict({ alpha = 0.72, H = 10, sigma = 0.75 } = {}) {
+  const D = []; for (let n = 0; n < NN; n++) { const col = new Float64Array(NB); for (let h = 1; h <= H; h++) { const p = (N0 + n + 12 * Math.log2(h) - M0) * BPS; if (p > NB - 1) break; const a = Math.pow(alpha, h - 1); for (let j = Math.max(0, Math.floor(p - 3 * sigma - 1)); j <= Math.min(NB - 1, Math.ceil(p + 3 * sigma + 1)); j++) col[j] += a * Math.exp(-0.5 * ((j - p) / sigma) ** 2); } D.push(col); }
+  const G = []; for (let a = 0; a < NN; a++) { const r = new Float64Array(NN); for (let b = 0; b < NN; b++) { let s = 0; for (let j = 0; j < NB; j++) s += D[a][j] * D[b][j]; r[b] = s; } G.push(r); }
+  return { D, G };
+}
+
+function mags(buf) { const n = buf.length, re = new Float64Array(n), im = new Float64Array(n); let e = 0; for (let i = 0; i < n; i++) { const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1)); re[i] = buf[i] * w; e += buf[i] * buf[i]; } fft(re, im, false); const half = n >> 1, mag = new Float64Array(half); for (let k = 0; k < half; k++) mag[k] = Math.hypot(re[k], im[k]); return { mag, rms: Math.sqrt(e / n) }; }
+// peak chroma with a local-contrast test (noise humps are not peaks) ; returns {all, bass}
+function peakChroma(mag, n, sr, a4 = 440, o = {}) {
+  const half = mag.length, lo = Math.max(2, Math.floor(65 * n / sr)), hi = Math.min(half - 2, Math.ceil(2100 * n / sr));
+  const R = o.R || 24, contrast = o.contrast ?? 2.5, pw = o.pw ?? 0.6;
+  const pre = new Float64Array(half + 1); for (let k = 0; k < half; k++) pre[k + 1] = pre[k] + mag[k];
+  let mx = 0; for (let k = lo; k <= hi; k++) if (mag[k] > mx) mx = mag[k];
+  const all = new Float64Array(12), bass = new Float64Array(12); if (mx <= 0) return { all, bass };
+  for (let k = lo; k <= hi; k++) {
+    if (!(mag[k] > mag[k - 1] && mag[k] >= mag[k + 1]) || mag[k] < 0.02 * mx) continue;
+    const a = Math.max(0, k - R), b = Math.min(half, k + R + 1), mu = (pre[b] - pre[a]) / (b - a);
+    if (mag[k] < contrast * mu) continue;
+    const la = Math.log(mag[k - 1] + 1e-12), lb = Math.log(mag[k] + 1e-12), lc = Math.log(mag[k + 1] + 1e-12), d = la - 2 * lb + lc;
+    const kk = k + (d !== 0 ? 0.5 * (la - lc) / d : 0), f = kk * sr / n, m = 69 + 12 * Math.log2(f / a4), r = Math.round(m), off = Math.abs(m - r);
+    const w = Math.max(0, 1 - 2.5 * off) * Math.pow(mag[k] / mx, pw) * (f > 1500 ? 1500 / f : 1), pc = ((r % 12) + 12) % 12;
+    all[pc] += w; if (f < 260) bass[pc] += w;
+  }
+  return { all, bass };
+}
+// global tuning (cents/100 = semitones, -0.5..0.5): circular mean of how far the spectral peaks sit from the nearest semitone
+function tuningOffset(mag, n, sr, a4 = 440) {
+  const half = mag.length, lo = Math.max(2, Math.floor(65 * n / sr)), hi = Math.min(half - 2, Math.ceil(1500 * n / sr)), R = 24;
+  const pre = new Float64Array(half + 1); for (let k = 0; k < half; k++) pre[k + 1] = pre[k] + mag[k];
+  let mx = 0; for (let k = lo; k <= hi; k++) if (mag[k] > mx) mx = mag[k]; let sx = 0, sy = 0, sw = 0; if (mx <= 0) return { off: 0, strength: 0 };
+  for (let k = lo; k <= hi; k++) {
+    if (!(mag[k] > mag[k - 1] && mag[k] >= mag[k + 1]) || mag[k] < 0.05 * mx) continue; const a = Math.max(0, k - R), b = Math.min(half, k + R + 1), mu = (pre[b] - pre[a]) / (b - a); if (mag[k] < 3 * mu) continue;
+    const la = Math.log(mag[k - 1] + 1e-12), lb = Math.log(mag[k] + 1e-12), lc = Math.log(mag[k + 1] + 1e-12), d = la - 2 * lb + lc, kk = k + (d !== 0 ? 0.5 * (la - lc) / d : 0), m = 69 + 12 * Math.log2(kk * sr / n / a4), ang = 2 * Math.PI * (m - Math.round(m)), w = mag[k] / mx;
+    sx += w * Math.cos(ang); sy += w * Math.sin(ang); sw += w;
+  }
+  if (sw <= 0) return { off: 0, strength: 0 }; return { off: Math.atan2(sy, sx) / (2 * Math.PI), strength: Math.hypot(sx, sy) / sw };
+}
+function nnls(mag, n, sr, a4 = 440, o = {}) {
+  if (!DICT) DICT = buildDict();
+  const { D, G } = DICT, half = mag.length, g = new Float64Array(NB);
+  for (let j = 0; j < NB; j++) { const m = M0 + j / BPS, f = a4 * Math.pow(2, (m - 69) / 12), lo = f * Math.pow(2, -1 / 72) * n / sr, hi = f * Math.pow(2, 1 / 72) * n / sr; if (hi >= half - 2) break; let v; if (hi - lo < 1) { const k = f * n / sr, k0 = Math.floor(k), t = k - k0; v = mag[k0] * (1 - t) + mag[k0 + 1] * t; } else { v = 0; for (let k = Math.ceil(lo); k <= Math.floor(hi); k++) if (mag[k] > v) v = mag[k]; } g[j] = v; }
+  const W = o.whiten || 18, wk = o.wk ?? 1, y = new Float64Array(NB), pre = new Float64Array(NB + 1); for (let j = 0; j < NB; j++) pre[j + 1] = pre[j] + g[j];
+  let ymax = 0; for (let j = 0; j < NB; j++) { const a = Math.max(0, j - W), b = Math.min(NB, j + W + 1), mu = (pre[b] - pre[a]) / (b - a); y[j] = Math.max(0, g[j] - wk * mu); if (y[j] > ymax) ymax = y[j]; }
+  const all = new Float64Array(12), bass = new Float64Array(12); if (ymax <= 0) return { all, bass, act: null };
+  for (let j = 0; j < NB; j++) y[j] /= ymax;
+  const dty = new Float64Array(NN); for (let q = 0; q < NN; q++) { let s = 0; const c = D[q]; for (let j = 0; j < NB; j++) s += c[j] * y[j]; dty[q] = s; }
+  const x = new Float64Array(NN); for (let q = 0; q < NN; q++) x[q] = 0.05 + dty[q] * 0.02;
+  for (let it = 0; it < (o.iters || 40); it++) for (let q = 0; q < NN; q++) { let s = 0; const gr = G[q]; for (let b = 0; b < NN; b++) s += gr[b] * x[b]; x[q] *= dty[q] / (s + 1e-9); }
+  for (let q = 0; q < NN; q++) { all[(N0 + q) % 12] += x[q]; if (N0 + q <= 55) bass[(N0 + q) % 12] += x[q]; }
+  return { all, bass, act: x };
+}
+
+return {mags,peakChroma,tuningOffset,nnls};
+})();
+const __m_chordnet=(()=>{
+// Chord classifier weights, trained offline on about 7000 synthetic performances (the FluidR3 guitar, piano, strings, pad and brass
+// samples, played in many voicings, with room reverb, a phone-microphone tone, drums, crowd chatter and detuned tuning) by tools/train-chord.
+// A small neural network shared by all 12 roots: for each candidate root the four chroma vectors (see chordfe.js), turned so the root
+// is first, go through one tanh layer (H units) and give one score per chord quality. Do not edit by hand.
+const NET={"keys":["pk","pkB","nn","nnB"],"p":0.7,"H":32,"D":48,"W":[-1.27849,0.44567,-0.80697,-0.70522,-0.84846,2.38054,-0.00954,-1.21458,0.24392,0.50849,-0.10792,-0.63985,-0.22889,-0.77461,0.08706,-0.20845,0.00726,-0.02749,-0.70446,0.32655,-0.3053,-0.12312,-0.04448,0.54715,-0.30734,1.28502,0.19115,0.55388,1.02164,3.09821,1.00471,-0.35796,0.03902,-0.66602,-0.15305,-0.13015,0.31782,-0.5908,0.09961,-0.7415,-0.031,-0.07573,-0.23765,0.81986,-0.2574,0.18932,-0.20357,0.86443,0.52013,0.67108,0.38251,0.24517,0.09068,0.01814,0.56384,0.63865,-0.62294,-1.03067,-0.0037,0.69828,-0.47855,0.16559,0.00663,0.06839,-0.12405,-0.30008,-0.31553,-0.30153,-0.18809,0.18908,0.0026,-0.42433,0.87435,0.20617,-0.48721,0.67306,0.58701,0.84391,-0.05473,-0.04863,-1.80138,-1.23446,-0.2689,-0.1352,-0.42518,-0.46758,-0.80062,0.40207,0.39368,1.10097,-0.0788,-0.17138,-0.41392,-0.40227,-0.1773,-0.11109,-0.10843,0.19905,0.42372,-0.02322,-1.07497,-1.20226,-0.22574,-0.58266,-0.39324,0.98215,-1.77593,0.28592,-0.16288,-0.20469,-0.17915,0.36497,0.47927,0.55306,-0.23499,0.42699,-0.02215,-0.47051,0.50471,-0.39237,-0.05641,0.77095,0.68536,-0.2307,-0.3154,-0.50737,0.17394,0.03837,0.74291,1.76123,-0.91591,1.04801,-0.1349,0.02511,0.39814,-0.19821,0.72242,0.39864,-0.46633,0.85578,-0.98195,0.08487,2.40905,-0.12236,0.73281,-2.34723,1.36023,-0.08162,1.02998,1.93942,0.89037,0.53038,1.5663,-0.58466,2.09265,1.1996,0.1043,0.14477,-0.82736,0.31328,0.08624,-0.53832,-0.74268,0.21982,-0.40796,0.01037,0.07749,0.01441,0.37415,-1.68628,-0.13262,0.17141,-0.42102,0.22742,0.345,0.33151,-0.43686,-2.00679,0.80143,-0.07656,-0.40173,-0.36274,-0.52142,-0.97109,-0.14239,-1.01041,-0.99752,-0.14937,-0.83214,-0.21914,-0.61019,-1.03711,-1.05114,-0.33702,-0.85122,-1.14934,-1.35107,1.1131,-0.72434,-1.14957,-1.29584,0.71951,1.01558,-1.36111,0.41672,0.23508,0.63943,0.88611,-0.09298,0.02931,0.44024,0.40347,0.382,0.142,-0.26072,0.12112,-0.41566,0.05592,-0.18887,0.57004,-0.89825,1.00805,0.37176,-0.57446,0.17256,1.65647,0.90134,-0.1824,0.1334,0.44162,0.27256,1.04378,-0.00929,0.4885,0.16569,-0.01685,0.33918,0.40347,0.7851,0.36174,-1.19075,-1.09525,0.29362,-1.06705,-0.43818,0.57487,-1.51387,-1.19494,0.63873,1.15244,-1.12861,1.77981,0.25322,0.1637,-0.27381,0.12433,0.01623,-0.29782,0.27114,0.30667,0.2711,-0.17645,0.12625,-0.31782,-0.4482,-0.40188,1.00408,-0.50286,-0.21039,1.08436,-0.70615,-0.00642,1.13331,0.46467,0.17312,1.58348,0.22886,0.68831,-0.44315,0.15919,0.80474,0.12986,0.42629,0.52987,-0.30556,-0.01478,0.28866,-0.10601,-0.25518,0.65327,1.06032,-0.94135,-0.53949,0.94596,-0.61222,-0.42601,-0.96524,1.00267,0.63931,-1.12883,-0.15076,-0.57992,-0.3772,1.03201,0.21894,-0.18692,1.262,0.1111,0.02727,-0.36421,-0.28886,0.28065,-0.20793,0.73272,1.54753,-0.46108,0.04829,0.08582,-0.66919,-0.294,-0.23373,0.34227,0.73204,-0.37163,-0.61758,0.45677,-0.22526,1.65556,-0.17911,0.08642,1.10733,0.77384,0.02198,-0.16629,-0.16278,1.33279,0.62985,-0.36189,1.18402,-2.77621,1.60325,0.71275,-0.37618,0.53757,0.94173,-0.26163,1.00851,0.51166,-0.20143,0.00442,3e-05,0.21197,-0.16074,0.21199,0.12277,0.00049,0.13939,0.01144,-0.36105,-0.06171,0.16518,-0.54896,-0.13547,-2.70556,0.32701,-0.96359,-1.53539,0.27782,-0.45385,-0.98387,0.45228,-0.24423,0.10595,-0.59537,-0.73335,0.11203,0.24251,-0.34347,0.33033,-0.45561,-0.79495,-0.45385,-0.6829,-0.39494,0.50128,0.6524,1.51771,0.91472,1.00708,0.89971,0.3972,1.24716,-1.76614,0.20821,0.54672,0.14104,0.06253,-0.8552,-0.33962,0.03497,-1.7529,0.25902,0.23821,0.15491,-0.8398,-0.43866,0.2059,-0.61904,0.39189,0.01781,0.21198,0.55327,0.4632,-0.14331,-0.25342,0.21841,-1.54157,-0.97771,0.3549,-0.44818,-0.11976,-1.40851,-1.29129,-0.04556,-1.60822,-0.48785,-0.36661,-0.06889,-0.37563,-0.62441,0.15605,-0.54,0.22904,-0.5071,-0.93263,0.07969,-1.00093,-0.86617,-0.50248,-0.01441,-0.63059,-0.48188,-0.38841,-0.70709,0.42508,-0.53496,0.22784,-0.1567,0.03487,0.01907,0.31164,-0.44536,0.3022,0.44264,-0.18492,0.04529,-0.15893,-0.4619,-1.06991,-0.283,-0.46339,0.43167,0.46604,-0.32494,-0.0289,0.69597,-0.06194,0.00713,-0.30191,0.10163,0.22202,-0.25986,0.18044,0.55059,0.4637,-0.94283,0.38162,0.24111,0.75874,1.31993,-1.34165,-0.46514,-0.58358,-0.91713,-0.88899,0.00275,-0.42886,-1.39741,-0.73192,1.47236,-1.16189,-0.53719,-0.14119,0.16596,0.18544,0.25189,0.21316,-0.37025,0.20671,0.15784,-0.23148,-0.23362,0.75681,0.60793,-0.96545,-0.82927,0.19281,-0.08926,-0.40734,1.05213,-0.46747,-0.00755,-0.67314,0.44567,-0.28188,-0.01807,-0.492,0.59343,0.09815,0.07807,0.46275,0.7834,-0.14871,-0.71471,0.10684,0.47152,0.75487,0.4263,0.96096,1.45523,-0.863,1.17047,1.40715,-0.46752,1.55299,0.23749,1.6615,0.23881,0.96265,0.12096,-0.03734,0.20974,0.21152,0.09855,0.30555,0.44063,0.01562,0.64362,0.01083,0.39215,-0.16933,-0.0738,0.40826,-0.80916,-1.58121,-0.15905,0.27586,-0.84848,-0.59972,0.49923,-0.13799,-0.62291,0.04221,-1.14102,0.10683,-1.06723,-0.47293,-0.25584,-0.4121,0.20769,-0.06301,-0.68528,-0.33972,-0.4054,-0.21248,-0.19246,0.9456,0.40545,0.48153,0.9101,1.09453,0.73167,1.03023,1.37414,-1.89361,0.40008,0.85859,0.24675,-0.04476,-0.16121,-0.17606,0.07905,0.11422,0.29751,0.03885,-0.10461,0.99299,0.58473,0.32524,0.50539,0.79247,-0.77883,-0.39098,0.04787,0.56701,0.1734,-0.80047,-0.6448,-0.86045,0.18086,-0.11655,-0.58629,-0.12552,-0.64232,0.31916,0.02512,-0.38473,0.1487,-0.77126,-0.41813,-0.64795,0.02623,-0.085,-0.49696,-1.55802,-1.17357,-0.29743,-0.99495,-0.75869,-1.23839,-0.84512,0.14564,-1.46537,-1.10882,-0.93756,-0.66009,-0.07531,0.34878,-0.31374,-0.13853,-0.19649,0.23367,-0.09776,-0.32614,0.08585,-0.20946,-0.30445,-0.02086,-1.56212,0.09843,0.30338,-0.13751,-0.11746,0.24698,0.62905,1.8561,0.03426,0.32418,-0.09858,0.01311,1.03732,0.52336,0.29444,-0.051,0.079,-0.87855,0.52385,0.16131,0.19184,0.15819,0.72247,0.32931,1.91749,-0.40338,0.65751,1.73914,0.25961,0.22334,-0.9167,1.77517,-1.67503,-1.41682,1.71878,0.77173,-0.06059,0.50702,0.19598,-0.60347,0.25588,-0.31667,0.18521,-0.368,0.46318,0.63347,-0.92853,0.17287,0.29338,-1.68075,-0.19956,0.19678,0.42524,0.29158,-0.53188,0.39348,-1.63767,-1.05591,0.29019,-0.03668,-0.79096,-0.31257,-0.3374,-0.41431,-0.13736,0.09837,0.38639,-0.34412,0.85386,0.49816,-0.42059,0.3506,0.99999,-2.80493,0.51145,-0.28031,1.36181,0.40101,0.16139,0.81473,0.88435,0.64414,0.43695,1.05093,0.16465,-0.12892,-0.4229,-0.25683,0.03041,0.05359,-0.06139,-0.32029,-0.0013,0.06684,-0.02426,-0.75512,0.21947,-1.64315,-0.17486,-0.08937,-0.32666,-0.46638,-1.10978,0.0805,0.70595,0.68751,-0.01262,0.3064,0.38892,-0.29563,0.25019,0.03253,0.37322,-0.3813,-0.36092,-0.27718,-0.33674,-0.19343,-0.01343,-0.96247,1.61179,-0.80392,1.51766,0.98659,0.47312,1.18164,-1.90026,0.69111,0.69853,0.56129,1.05781,0.33408,0.3491,0.31464,-0.65976,-0.01728,0.09454,0.15104,0.23734,0.06215,-0.73285,-0.24675,0.05953,-0.9376,0.55183,-0.98293,0.18532,-0.31089,0.09818,-0.49896,-2.70367,-0.15803,0.47601,0.27384,-0.87457,-0.08238,-0.13903,0.00408,-0.52146,-0.31137,-0.18477,-0.89671,-0.30932,-0.29158,-0.01752,-0.17308,0.1912,-0.958,1.46298,0.76827,1.44527,-0.07537,1.63621,0.70034,0.88273,1.60817,0.44768,-1.1715,0.43623,0.55972,0.17935,0.20104,-0.4081,0.52403,-0.05132,-0.12346,-0.21846,0.15519,-0.17632,-0.20171,0.3869,-0.17099,-0.41258,0.8313,0.20821,0.215,0.44029,0.5383,0.38982,-0.53462,-0.65166,-2.293,-0.2293,-0.37518,0.22399,-0.81781,-1.14153,-0.54082,-0.53421,-0.18783,0.07989,-0.38089,-0.09983,-0.40842,0.2243,-0.20373,0.62761,0.43942,0.73288,0.90614,1.37331,-0.70247,0.15226,1.38934,0.65668,0.2429,-2.19194,0.61264,0.03125,0.15197,0.01374,0.27423,-0.01094,0.63302,0.02407,0.15621,0.25078,0.17561,0.20872,-0.34625,0.23251,-0.11077,-0.14461,-0.33902,0.10791,-0.00336,-0.34758,0.89209,-0.68758,-0.93686,-1.52909,-1.11281,0.1907,-0.69698,-0.19388,-0.27472,-0.29633,0.02685,0.06046,-0.24214,0.34727,-0.28432,-0.1328,0.35938,0.73796,0.49381,1.28171,1.59963,-0.2489,1.22412,-1.45444,1.76297,-0.24762,0.39776,1.509,0.59106,-0.41559,-0.21497,-0.29972,0.11557,0.02183,-0.04745,0.05672,-0.20394,0.46705,0.17682,0.05726,-0.13647,0.52433,-0.15286,-0.18914,-0.03118,-0.83583,-0.00474,-0.91413,0.37192,-0.5086,-0.36858,0.15909,0.44184,-0.31856,-0.17831,-0.67765,0.30251,-0.43582,-0.27994,-0.30642,-0.87532,-0.91591,-0.49265,-0.7375,-1.08591,-1.16353,1.03586,-0.68926,-0.12376,0.38002,-0.48907,0.8549,-0.54887,0.26515,0.09422,-0.50407,0.46205,-0.54096,-0.13511,0.33086,-0.10114,0.50833,0.69655,-0.29587,-0.50198,0.14068,-0.18457,-0.00013,-0.00824,-0.60363,0.97085,-0.27108,-0.03359,0.80652,-0.0579,0.32697,0.15573,-0.63095,0.52353,0.10911,1.10086,-0.12191,-0.19553,0.70506,-0.00522,1.13529,0.5633,-0.04765,0.21691,-0.22047,0.47803,0.3682,0.16511,0.47512,0.43415,0.13836,0.48391,-0.73568,0.07668,0.0789,0.71672,0.58977,0.24849,0.5789,-1.2046,-0.01708,0.05514,0.58989,0.46741,-0.48169,0.47573,0.04017,-0.0133,0.14869,0.11638,0.10205,-0.05723,0.57117,0.38402,-0.26641,0.14031,-0.66045,-0.48583,-0.23416,0.02286,0.84247,0.24443,0.32166,-0.31942,0.05552,0.42154,0.00101,0.40972,-1.14035,-0.26905,-0.34186,-0.31821,-0.01403,-0.30715,-0.17222,-0.43992,0.58159,-0.00639,0.15027,-1.79973,0.28417,0.22496,-0.127,1.28112,-0.41859,0.10145,0.58557,0.12449,0.23658,0.20921,-0.55194,-0.93549,0.04871,-0.09249,0.15754,-0.37375,0.06175,0.24172,0.08332,-0.49348,0.47555,-0.17996,-0.72984,-1.60709,-0.5024,-0.17071,-0.06933,0.81441,-0.36379,-0.24831,0.1504,-0.12603,0.28099,0.10476,0.17648,-0.93049,0.18054,-0.36726,-0.08339,-0.25122,-0.86962,0.35203,-0.38555,-0.25815,-0.33086,-0.50896,-1.39554,-0.96202,-0.30927,-0.75304,0.01434,-1.58432,-0.39737,-0.43927,-1.04111,1.33502,-0.14455,0.16053,0.40944,0.21479,-0.09886,-0.1327,-0.30166,-0.11867,-0.14234,-0.15965,-0.00479,0.04314,-0.35163,0.81599,0.11864,0.67929,0.47902,0.33826,0.25403,-1.77899,0.31102,0.26695,0.40523,1.64554,-0.02009,0.35345,0.77509,-0.1281,0.62105,0.65499,-0.57577,0.26864,0.36998,-0.32403,0.47022,0.12374,0.69651,1.15776,1.14461,1.67361,0.77778,0.70132,1.57651,1.18899,-0.58356,0.52126,0.74358,1.19733,-0.09048,-0.86113,-0.8646,-0.21876,0.01981,-0.1496,-0.03137,0.17937,-0.03722,0.01632,0.14461,0.40542,0.46268,-0.47126,-0.02037,-0.1488,0.19702,-1.9575,-0.03055,0.18052,-1.00973,-0.36015,-0.386,1.04761,-0.14426,-0.55014,-0.32849,-0.02717,-0.68331,-0.44749,-0.8122,-0.45395,-0.86726,-0.09895,-1.03672,-0.54545,-2.11926,1.53441,-1.87161,-0.41714,-2.14543,-0.57324,-0.6503,-2.42073,-0.80946,0.47046,-1.28069,-2.06709,0.31242,-0.75655,0.09763,-0.01168,0.37244,-0.19696,-0.20496,0.19103,-0.09197,-0.54845,-0.04191,-0.14403,-0.028,0.68566,0.04139,-0.02882,-0.14042,0.00235,-0.34005,-0.2611,-0.54479,-0.02127,-0.27735,0.24339,0.31401,0.12689,0.22134,-0.25701,0.20764,0.1295,0.67624,0.22137,0.74203,0.06226,0.074,-0.11015,0.74002,0.39213,0.62623,1.27292,-0.29233,-0.23179,0.82996,1.14964,-0.08042,0.27496,0.78672,-0.26141,0.02437,-0.12157,0.04281,-0.00725,-0.08248,0.17699,-0.2277,-0.22715,-0.12153,0.29082,-0.58361,0.44895,0.51897,-0.29882,-0.0431,-0.41365,-1.61811,-0.58808,-0.19025,1.20856,0.24563,-0.51956,0.40331,0.00574,0.18328,-0.18348,-0.03732,-0.37335,-0.78938,0.09805,-0.14365,0.24872,-0.07092,-0.78154,0.07601,-0.11442,-1.24664,-0.25478,-1.47421,-0.82349,-0.75088,0.76614,-0.44597,-0.65566,0.51263,-0.36555,0.44036,-1.17815,-0.23768,-0.05422,0.24545,0.01281,-0.34448,-0.03326,0.42025,-0.40685,1.11538,1.18345,1.56443,0.33414,-0.48297,0.16522,-0.16405,0.32226,0.04541,0.94429,0.48664,0.20607,0.84303,0.2974,-0.58728,0.71847,0.15211,1.03948,1.60112,0.2526,0.38932,0.13285,0.82949,-0.58925,0.34509,0.5044,1.07144,0.55699,-0.14657,-0.47831,-0.7804,-0.28219,-0.78922,0.55916,2.27304,-0.95306,-0.458,-0.56197,-0.66636,-0.42309,0.30793,0.00676,0.01146,0.1499,0.15879,-0.36619,-0.14118,0.09599,0.11196,-0.06263,0.03732,-0.08357,-0.62397,-1.00117,-0.14894,0.09916,0.05849,1.20666,2.69675,-0.31129,-0.2631,-0.01017,0.09427,0.47944,-0.2271,-0.04896,-0.20321,-0.40833,0.03086,0.35324,-0.29709,0.30581,0.24163,0.43576,0.96294,0.64872,1.66371,-0.33098,1.03884,0.494,1.20172,0.11339,1.18458,1.05169,1.03226,0.17752,-2.4485,1.35719,0.23552,0.45314,-0.14683,-0.02202,-0.18418,0.33928,-0.26092,0.36349,-0.42722,-0.11542,0.07349,-0.22195,0.43427,-1.25728,0.07108,-1.21815,0.42999,0.05042,-0.55615,0.32271,0.14596,-0.30451,-0.8837,-0.00269,-0.40035,0.22573,-0.40098,-0.61973,-0.62589,-0.43944,-0.89385,-0.60061,-0.60275,0.51339,0.19719,-0.413,0.84108,0.12815,-1.38345,1.5757,-0.54799,-0.58168,-1.11975,-1.86466,0.56166,-0.45819,0.04534,-1.91901,0.01729,-0.26621,0.33456,-0.35391,-0.32012,-0.01462,0.13039,-0.23781,-0.1882,-0.05306,-0.35119,0.09839,-0.16894,0.28892,0.21404,1.30416,0.57241,0.25674,-0.23041,-0.95071,0.25059,0.19601,0.5782,0.14507,0.04299,-0.00359,0.24926,0.65236,0.28041,0.53926,0.34655,-0.46701,0.31636,0.1254,0.06869,0.3897,-0.15584,-0.06841,-0.21828,0.55124,-0.06176,-0.21171,0.13032,-0.44044,0.15139,0.24917,0.21193,0.79226,0.23601,0.33738,-0.43225,-0.33107,0.04339,0.09251,-0.25886,-0.42925,0.27644,0.03042,-0.38586,0.09878,-0.12891,-0.14465,-0.13865,0.45005,0.06295,0.16615,-0.00304,-0.12289,0.46286,0.2748,-0.60932,0.25744,-0.28492,-0.00319,-0.41237,0.26945,0.10674,0.64603,-0.26195,0.07233,0.74463,0.0109,-0.34376,-0.22362],"c":[1.54112,-0.75156,1.69745,-2.28742,2.13163,2.01334,1.37445,-1.29417,-2.03954,0.28992,2.49265,-1.92754,-1.45171,2.28926,-2.89405,-2.0691,-2.1392,-2.41965,-1.29527,-1.83579,1.59542,-1.23696,-0.95004,1.33936,-2.4556,3.93764,-1.65264,1.98607,0.871,-2.16371,1.06816,0.29173],"V":[[-0.92322,0.3901,0.36301,0.68762,-0.90624,-0.45183,1.08309,0.75454,-0.70795,0.45424,-0.45567,-0.65913,0.13181,1.13128,0.40181,1.15392,0.4256,1.11446,0.50815,-0.38537,0.2543,0.11491,0.31572,0.38315,-0.38055,-1.5641,-0.9167,-0.93074,-0.79591,1.19174,-0.19754,-0.14447],[-1.01299,0.42067,1.23442,-1.36182,1.18869,-0.4033,-0.09789,-0.22349,1.47151,0.49167,-0.64848,-0.80638,0.54646,1.10179,1.80038,0.07897,0.87158,0.806,-0.20354,0.89404,-0.56752,0.11762,-0.69149,-0.50408,1.17824,-1.0484,0.18998,-1.35631,-0.71056,-0.95705,0.01041,0.11924],[-0.58411,0.42532,-0.82539,-0.47128,0.2668,-3.40484,-0.06491,0.20938,0.73148,0.30227,-1.0678,1.11101,0.88526,0.53473,0.45954,-0.03796,-0.94572,1.04848,-0.90529,-1.24782,0.04791,0.63682,-0.78507,-0.27243,1.63739,0.2107,0.41766,-0.07843,0.16918,-0.33639,0.52389,-0.01512],[-0.68833,-0.35686,-0.53233,0.72408,-2.00403,-0.19026,-1.66032,-0.71501,0.24786,0.49014,-1.17086,1.06498,-1.43712,-0.2827,0.77375,1.46725,0.70994,0.849,0.58928,-0.50498,0.5049,-0.9385,-0.33052,0.40886,-0.69867,-1.60324,-0.39566,0.89457,-0.81623,0.35284,1.3807,-0.33408],[0.24207,0.34259,-0.81674,2.18551,0.14239,0.03994,0.39419,1.67487,-0.61988,0.11061,-0.98252,-0.73805,-0.02219,1.05252,1.11928,1.2997,1.02857,0.98695,-0.49418,-0.20366,0.1724,-0.13869,0.80115,0.30174,-0.4656,-1.72756,-0.70748,-0.02066,-0.65591,-0.78351,-0.42846,0.14499],[-1.29054,0.34395,0.29116,1.20111,-1.31809,0.3867,-0.96066,-0.86975,-0.61259,-0.32842,-0.6043,-0.74349,0.26083,1.10404,0.2609,0.95,-0.81009,0.64786,0.08284,-0.58014,0.06619,0.48624,0.14777,1.16294,1.51038,-1.6699,-0.76344,-0.99344,-0.01368,1.48562,-0.70565,0.07571],[0.64994,0.23699,-0.47738,1.04166,0.61301,-0.41672,0.3531,-0.83702,1.50138,0.30468,-0.81579,-0.96143,0.541,1.15497,1.83705,0.37501,1.46742,1.01614,-1.16427,1.12427,-1.00206,0.3492,-0.26897,-0.52001,0.34669,-0.92224,0.10575,0.32559,-0.6653,-0.18218,-0.03808,-0.06674]],"b":[0.18089,-0.04984,-1.43754,-0.91047,0.09605,0.24851,0.61598]};
+
+return {NET};
+})();
 const __m_chord=(()=>{
 // Chord and key detection from a mix of notes (microphone, so noisy and polyphonic).
-// 1. spectrumChroma: FFT -> spectral peaks -> 12 pitch-class energies (a "chromagram")
-// 2. templates: every chord is a pitch-class profile that includes the harmonics of its notes, compared by cosine similarity
-// 3. createChordAnalyzer: smooths over time, picks the chord with hysteresis, suggests 7ths separately, and tracks the key
+// 1. chordfe.js: one FFT -> peak chroma, tuning offset (a detuned guitar still reads right) and NNLS note activations (the harmonics of
+//    each note are explained away, so the 3rd harmonic of a major third is not mistaken for a major 7th)
+// 2. chordnet.js: a small neural network (trained on synthetic noisy performances) scores every chord (12 roots x 7 qualities)
+// 3. createChordAnalyzer: a forward filter over time (chords last a while: evidence from several readings adds up, a change is allowed)
+//    gives a probability for every chord; the best one, with its probability as the confidence, is the answer
 // Chord set: major, minor, dim, aug, dominant 7, major 7, minor 7 (nothing beyond a 7th).
 const { fft } = __m_fft;
+const { mags, peakChroma, tuningOffset, nnls } = __m_chordfe;
+const { NET } = __m_chordnet;
 
 const QUALITIES = [
   { id: '', name: 'major', iv: [0, 4, 7] },
@@ -370,20 +443,6 @@ const QUALITIES = [
   { id: 'maj7', name: 'major 7', iv: [0, 4, 7, 11] },
   { id: 'm7', name: 'minor 7', iv: [0, 3, 7, 10] },
 ];
-// A 7th chord contains its triad, so it only wins when the 7th note is really there (see SEVENTH_BONUS / the presence check).
-const SEVENTH = { '7': 10, 'maj7': 11, 'm7': 10 };
-
-const HARM = [1, 0.5, 0.33, 0.25, 0.2, 0.17];            // how strongly the first six harmonics of a note show up
-const HARM_PC = [0, 0, 7, 0, 4, 7];                       // pitch class each of them lands on (semitones above the note)
-function profile(root, iv) {
-  const v = new Float64Array(12);
-  iv.forEach((s, i) => { const w = i === 0 ? 1.15 : 1; HARM.forEach((a, h) => { v[(root + s + HARM_PC[h]) % 12] += w * a; }); });
-  let n = 0; for (const x of v) n += x * x; n = Math.sqrt(n); for (let i = 0; i < 12; i++) v[i] /= n;
-  return v;
-}
-const TEMPLATES = [];
-for (const q of QUALITIES) for (let r = 0; r < 12; r++) TEMPLATES.push({ root: r, q: q.id, p: profile(r, q.iv) });
-const cos = (a, b) => { let s = 0, na = 0; for (let i = 0; i < 12; i++) { s += a[i] * b[i]; na += a[i] * a[i]; } return na > 0 ? s / Math.sqrt(na) : 0; };   // b is unit length
 
 // Raw pitch-class energies of one buffer (length a power of two, ideally 8192 at 44-48 kHz) + its loudness.
 function spectrumChroma(buf, sr, a4 = 440) {
@@ -415,65 +474,52 @@ function pearson(a, b) {
   return sa > 0 && sb > 0 ? s / Math.sqrt(sa * sb) : 0;
 }
 
+
+const STAY = 0.9, GAMMA = 0.4;                        // per reading (about 90 ms): chance a chord goes on, and how much one reading is trusted
+const l2 = (v, p) => { const o = new Float64Array(12); let n = 0; for (let i = 0; i < 12; i++) { o[i] = Math.pow(Math.max(0, v[i]), p); n += o[i] * o[i]; } n = Math.sqrt(n) || 1; for (let i = 0; i < 12; i++) o[i] /= n; return o; };
+// the network: scores of all 84 chords (root * 7 + quality index) for one set of four chroma vectors
+function netScores(feats) {
+  const { H, D, W, c, V, b } = NET, S = new Float64Array(84), f = new Float64Array(D), a = new Float64Array(H);
+  for (let r = 0; r < 12; r++) {
+    for (let j = 0; j < feats.length; j++) for (let i = 0; i < 12; i++) f[j * 12 + i] = feats[j][(i + r) % 12];
+    for (let h = 0; h < H; h++) { let z = c[h]; const o = h * D; for (let i = 0; i < D; i++) z += W[o + i] * f[i]; a[h] = Math.tanh(z); }
+    for (let q = 0; q < 7; q++) { let s = b[q]; const v = V[q]; for (let h = 0; h < H; h++) s += v[h] * a[h]; S[r * 7 + q] = s; }
+  }
+  return S;
+}
+const softmax = (s) => { let m = -1e9; for (const x of s) if (x > m) m = x; let z = 0; const o = new Float64Array(s.length); for (let i = 0; i < s.length; i++) { o[i] = Math.exp(s[i] - m); z += o[i]; } for (let i = 0; i < s.length; i++) o[i] /= z; return o; };
+
 function createChordAnalyzer(opts = {}) {
-  let a4 = opts.a4 || 440, sm = new Float64Array(12), have = false;
-  let cur = null, pending = null, pendN = 0, curScore = 0;
-  let keyAcc = new Float64Array(12), keyW = 0, quiet = 0;
-  const MIN_RMS = opts.minRms || 0.0004;                 // very low: noise is rejected by the confidence, so a quiet speaker across the room still counts
+  let a4 = opts.a4 || 440, post = new Float64Array(84).fill(1 / 84), have = false, cur = -1, quiet = 0;
+  let keyAcc = new Float64Array(12), keyW = 0;
+  const MIN_RMS = opts.minRms || 0.0004;                 // very low: noise is rejected by the model, so a quiet speaker across the room still counts
 
   function push(buf, sr) {
-    const { chroma, rms } = spectrumChroma(buf, sr, a4);
-    let n = 0; for (const x of chroma) n += x * x; n = Math.sqrt(n);
-    if (rms < MIN_RMS || n === 0) { quiet++; return state(); }
+    const n = buf.length, { mag, rms } = mags(buf);
+    if (rms < MIN_RMS) { quiet++; return state(); }
+    const tu = tuningOffset(mag, n, sr, a4), a4e = a4 * Math.pow(2, tu.off / 12);
+    const pk = peakChroma(mag, n, sr, a4e), nn = nnls(mag, n, sr, a4e);
+    let tot = 0; for (let i = 0; i < 12; i++) tot += pk.all[i] + nn.all[i]; if (!(tot > 0)) { quiet++; return state(); }
     quiet = 0;
-    const u = chroma.map((x) => x / n);
-    let sim = 0; if (have) { let a = 0, b = 0; for (let i = 0; i < 12; i++) { sim += u[i] * sm[i]; a += sm[i] * sm[i]; b += u[i] * u[i]; } sim /= Math.sqrt(a * b) || 1; }
-    if (!have || sim < 0.5) { sm = Float64Array.from(u); have = true; }   // a very different sound (a new chord): start from it instead of blending with the old chord
-    else for (let i = 0; i < 12; i++) sm[i] = 0.68 * sm[i] + 0.32 * u[i];
+    const p = softmax(netScores([pk.all, pk.bass, nn.all, nn.bass].map((v) => l2(v, NET.p))));
+    let sum = 0; for (let k = 0; k < 84; k++) sum += post[k];
+    const np = new Float64Array(84); let z = 0;
+    for (let k = 0; k < 84; k++) { np[k] = (STAY * post[k] + (1 - STAY) * sum / 84) * Math.pow(p[k], GAMMA); z += np[k]; }
+    for (let k = 0; k < 84; k++) post[k] = np[k] / z;
+    have = true;
+    const u = l2(nn.all, 1);                                 // the key is judged from the long-term pitch-class mix
     for (let i = 0; i < 12; i++) keyAcc[i] = keyAcc[i] * 0.9985 + u[i];
     keyW = keyW * 0.9985 + 1;
     return state();
   }
 
-  // Priority: 1) root + 3rd decide major / minor, 2) the 5th decides dim / aug (only if the 5th is really lowered / raised),
-  // 3) a 7th only when it clearly sounds, otherwise the chord is rounded to the plain major / minor triad.
-  const THIRD = { '': 4, m: 3, dim: 3, aug: 4, '7': 4, maj7: 4, m7: 3 };
-  function score(t) {
-    const q = t.q, c = (k) => sm[(t.root + k) % 12];
-    let sc = cos(sm, t.p);
-        const mean3 = (c(0) + c(THIRD[q])) / 2 || 1e-9;                      // 7ths are judged against the root and 3rd only (the 5th may be missing)
-    if (q === '' || q === 'm') sc += 0.04;                               // major / minor are the default answer
-    if (q === 'dim' && !(c(6) > c(7) * 1.1)) sc -= 0.3;                  // dim needs a lowered 5th and no natural 5th
-    if (q === 'aug' && !(c(8) > c(7) * 1.1)) sc -= 0.3;                  // aug needs a raised 5th and no natural 5th
-    const sev = SEVENTH[t.q];
-    if (sev !== undefined) {
-      const thr = q === 'maj7' ? 0.5 : 0.38, r7 = c(sev) / mean3, other = c(sev === 10 ? 11 : 10) / mean3;
-      if (r7 < thr) sc -= 0.2;                                           // 7th not clearly there: not a 7th chord
-      else if (other > 0.85 * r7) sc -= 0.2;                              // b7 and maj7 both sound: unclear, stay with the triad
-    } else if (q === '' || q === 'm') {
-      const r7 = Math.max(c(10), c(11)) / mean3;
-      if (r7 >= 0.38) sc -= 0.08 * Math.min(1, 0.3 + (r7 - 0.38) / 0.3);  // a clear 7th makes the plain triad a worse fit
-    }
-    return sc;
-  }
-
   function state() {
     if (!have) return { chord: null, confidence: 0, candidates: [], suggestion: null, keys: [], silent: true };
-    const scored = TEMPLATES.map((t) => ({ root: t.root, q: t.q, score: score(t) })).sort((a, b) => b.score - a.score);
-    const best = scored[0];
-    // hysteresis: a different chord must beat the current one for 2 updates in a row
-    const curNow = cur ? scored.find((s) => s.root === cur.root && s.q === cur.q) : null;
-    if (!cur) { cur = { root: best.root, q: best.q }; curScore = best.score; pending = null; }
-    else if (best.root === cur.root && best.q === cur.q) { pending = null; curScore = best.score; }
-    else if (best.score - curNow.score > 0.04) {
-      if (pending && pending.root === best.root && pending.q === best.q) pendN++; else { pending = { root: best.root, q: best.q }; pendN = 1; }
-      if (pendN >= (best.root === cur.root ? 4 : 2)) { cur = { root: best.root, q: best.q }; curScore = best.score; pending = null; }
-    } else { pending = null; curScore = curNow.score; }
-    const curS = scored.find((s) => s.root === cur.root && s.q === cur.q);
-    const second = scored.find((s) => !(s.root === cur.root && s.q === cur.q) && !(s.root === cur.root && (SEVENTH[s.q] !== undefined || SEVENTH[cur.q] !== undefined)));
-    const conf = Math.max(0, Math.min(1, (curS.score - 0.55) / 0.4)) * Math.max(0.2, Math.min(1, 0.6 + (curS.score - second.score) * 6));
-    const suggestion = null;
-    return { chord: cur, confidence: conf, candidates: scored.slice(0, 3), suggestion, keys: keys(), silent: quiet > 6 };
+    let best = 0; for (let k = 1; k < 84; k++) if (post[k] > post[best]) best = k;
+    if (cur < 0 || post[cur] < 0.8 * post[best]) cur = best;      // a close call keeps the chord on screen (no flicker)
+    const order = Array.from(post.keys()).sort((a, b) => post[b] - post[a]).slice(0, 3);
+    const mk = (k) => ({ root: (k / 7) | 0, q: QUALITIES[k % 7].id, score: post[k] });
+    return { chord: { root: (cur / 7) | 0, q: QUALITIES[cur % 7].id }, confidence: post[cur], candidates: order.map(mk), suggestion: null, keys: keys(), silent: quiet > 6 };
   }
 
   function keys() {
@@ -489,7 +535,7 @@ function createChordAnalyzer(opts = {}) {
   return {
     push,
     setA4(x) { a4 = x; },
-    resetChord() { cur = null; pending = null; sm = new Float64Array(12); have = false; },
+    resetChord() { post = new Float64Array(84).fill(1 / 84); have = false; cur = -1; },
     resetKey() { keyAcc = new Float64Array(12); keyW = 0; },
     get state() { return state(); },
   };
@@ -972,7 +1018,7 @@ function loudChain(ctx) {
 
 return {BANK_LEVEL,ORGAN_LEVEL,KNEE,CEILING,bankGain,softCurve,loudChain};
 })();
-const ET=Object.assign({},__m_fft,__m_notes,__m_pitch,__m_vocal,__m_tunings,__m_source,__m_smooth,__m_chord,__m_scale,__m_drum,__m_drumprofile,__m_rta,__m_spl,__m_loud);
+const ET=Object.assign({},__m_fft,__m_notes,__m_pitch,__m_vocal,__m_tunings,__m_source,__m_smooth,__m_chordfe,__m_chordnet,__m_chord,__m_scale,__m_drum,__m_drumprofile,__m_rta,__m_spl,__m_loud);
 
 /* EvoMic: one dependable microphone for every Evo app.
    Plain script, no dependencies: copy this single file into any app (it defines the global `EvoMic`).
@@ -1430,21 +1476,21 @@ const TuneStr=(()=>{
   const kname=k=>ET.noteName(k.tonic,SP)+(k.mode==='minor'?' minor':' major');
   /* Lock: the chord on screen only changes once a chord is really established. Until the analyzer is at least LOCK sure
      it shows its best guess dimmed ("Listening"); then it locks and stays put, and a different chord has to be about as sure for ~0.4 s to replace it. */
-  const LOCK=0.70,LOCK_CHANGE=0.55;                                      /* locking needs 70%; replacing a locked chord needs 55% held ~0.4 s, so real chord changes still come through */
+  const LOCK=0.50,LOCK_CHANGE=0.50;                                      /* locking needs 70%; replacing a locked chord needs 55% held ~0.4 s, so real chord changes still come through */
   let lock=null,lkId='',lkN=0,wasSilent=true;
   const chordFrame=(now,b,loud)=>{
     if(autoOn){setAuto(false)}                                          /* Auto only chooses among Vocal/Guitar/Bass */
     CA.setA4(+$('#tnRef').value||440);
     if(now<chNext||chHeld)return;chNext=now+90;msg('');
     if(wasSilent&&loud){CA.resetChord();lock=null;lkId='';lkN=0}      /* new sound after a pause: start listening fresh */
-    const st=CA.push(b.subarray(b.length-8192),TuneMic.sampleRate);
+    const st=CA.push(b.subarray(b.length-16384),TuneMic.sampleRate);
     wasSilent=st.silent;
     const t=$('#tune');
     if(st.chord&&!st.silent){
       const id=st.chord.root+':'+st.chord.q;
       const isLock=lock&&lock.root===st.chord.root&&lock.q===st.chord.q;
       if(isLock){lock.conf=Math.max(st.confidence,lock.conf*.9);lkId='';lkN=0}   /* same chord keeps the lock */
-      else if(st.confidence>=(lock?LOCK_CHANGE:LOCK)){lkN=lkId===id?lkN+1:1;lkId=id;if(lkN>=(lock?4:3)){lock={root:st.chord.root,q:st.chord.q,conf:st.confidence};lkId='';lkN=0}}
+      else if(st.confidence>=(lock?LOCK_CHANGE:LOCK)){lkN=lkId===id?lkN+1:1;lkId=id;if(lkN>=(lock?3:2)){lock={root:st.chord.root,q:st.chord.q,conf:st.confidence};lkId='';lkN=0}}
       else{lkId='';lkN=0}
       chLast=st;chAt=now;t.classList.remove('held');
       drawChord(lock?{chord:lock,confidence:lock.conf,candidates:[],locked:true}:{chord:st.chord,confidence:st.confidence,candidates:st.candidates,locked:false});

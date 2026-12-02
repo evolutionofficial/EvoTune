@@ -1,9 +1,13 @@
 // Chord and key detection from a mix of notes (microphone, so noisy and polyphonic).
-// 1. spectrumChroma: FFT -> spectral peaks -> 12 pitch-class energies (a "chromagram")
-// 2. templates: every chord is a pitch-class profile that includes the harmonics of its notes, compared by cosine similarity
-// 3. createChordAnalyzer: smooths over time, picks the chord with hysteresis, suggests 7ths separately, and tracks the key
+// 1. chordfe.js: one FFT -> peak chroma, tuning offset (a detuned guitar still reads right) and NNLS note activations (the harmonics of
+//    each note are explained away, so the 3rd harmonic of a major third is not mistaken for a major 7th)
+// 2. chordnet.js: a small neural network (trained on synthetic noisy performances) scores every chord (12 roots x 7 qualities)
+// 3. createChordAnalyzer: a forward filter over time (chords last a while: evidence from several readings adds up, a change is allowed)
+//    gives a probability for every chord; the best one, with its probability as the confidence, is the answer
 // Chord set: major, minor, dim, aug, dominant 7, major 7, minor 7 (nothing beyond a 7th).
 import { fft } from './fft.js';
+import { mags, peakChroma, tuningOffset, nnls } from './chordfe.js';
+import { NET } from './chordnet.js';
 
 export const QUALITIES = [
   { id: '', name: 'major', iv: [0, 4, 7] },
@@ -14,20 +18,6 @@ export const QUALITIES = [
   { id: 'maj7', name: 'major 7', iv: [0, 4, 7, 11] },
   { id: 'm7', name: 'minor 7', iv: [0, 3, 7, 10] },
 ];
-// A 7th chord contains its triad, so it only wins when the 7th note is really there (see SEVENTH_BONUS / the presence check).
-const SEVENTH = { '7': 10, 'maj7': 11, 'm7': 10 };
-
-const HARM = [1, 0.5, 0.33, 0.25, 0.2, 0.17];            // how strongly the first six harmonics of a note show up
-const HARM_PC = [0, 0, 7, 0, 4, 7];                       // pitch class each of them lands on (semitones above the note)
-function profile(root, iv) {
-  const v = new Float64Array(12);
-  iv.forEach((s, i) => { const w = i === 0 ? 1.15 : 1; HARM.forEach((a, h) => { v[(root + s + HARM_PC[h]) % 12] += w * a; }); });
-  let n = 0; for (const x of v) n += x * x; n = Math.sqrt(n); for (let i = 0; i < 12; i++) v[i] /= n;
-  return v;
-}
-const TEMPLATES = [];
-for (const q of QUALITIES) for (let r = 0; r < 12; r++) TEMPLATES.push({ root: r, q: q.id, p: profile(r, q.iv) });
-const cos = (a, b) => { let s = 0, na = 0; for (let i = 0; i < 12; i++) { s += a[i] * b[i]; na += a[i] * a[i]; } return na > 0 ? s / Math.sqrt(na) : 0; };   // b is unit length
 
 // Raw pitch-class energies of one buffer (length a power of two, ideally 8192 at 44-48 kHz) + its loudness.
 export function spectrumChroma(buf, sr, a4 = 440) {
@@ -59,65 +49,52 @@ function pearson(a, b) {
   return sa > 0 && sb > 0 ? s / Math.sqrt(sa * sb) : 0;
 }
 
+
+const STAY = 0.9, GAMMA = 0.4;                        // per reading (about 90 ms): chance a chord goes on, and how much one reading is trusted
+const l2 = (v, p) => { const o = new Float64Array(12); let n = 0; for (let i = 0; i < 12; i++) { o[i] = Math.pow(Math.max(0, v[i]), p); n += o[i] * o[i]; } n = Math.sqrt(n) || 1; for (let i = 0; i < 12; i++) o[i] /= n; return o; };
+// the network: scores of all 84 chords (root * 7 + quality index) for one set of four chroma vectors
+function netScores(feats) {
+  const { H, D, W, c, V, b } = NET, S = new Float64Array(84), f = new Float64Array(D), a = new Float64Array(H);
+  for (let r = 0; r < 12; r++) {
+    for (let j = 0; j < feats.length; j++) for (let i = 0; i < 12; i++) f[j * 12 + i] = feats[j][(i + r) % 12];
+    for (let h = 0; h < H; h++) { let z = c[h]; const o = h * D; for (let i = 0; i < D; i++) z += W[o + i] * f[i]; a[h] = Math.tanh(z); }
+    for (let q = 0; q < 7; q++) { let s = b[q]; const v = V[q]; for (let h = 0; h < H; h++) s += v[h] * a[h]; S[r * 7 + q] = s; }
+  }
+  return S;
+}
+const softmax = (s) => { let m = -1e9; for (const x of s) if (x > m) m = x; let z = 0; const o = new Float64Array(s.length); for (let i = 0; i < s.length; i++) { o[i] = Math.exp(s[i] - m); z += o[i]; } for (let i = 0; i < s.length; i++) o[i] /= z; return o; };
+
 export function createChordAnalyzer(opts = {}) {
-  let a4 = opts.a4 || 440, sm = new Float64Array(12), have = false;
-  let cur = null, pending = null, pendN = 0, curScore = 0;
-  let keyAcc = new Float64Array(12), keyW = 0, quiet = 0;
-  const MIN_RMS = opts.minRms || 0.0004;                 // very low: noise is rejected by the confidence, so a quiet speaker across the room still counts
+  let a4 = opts.a4 || 440, post = new Float64Array(84).fill(1 / 84), have = false, cur = -1, quiet = 0;
+  let keyAcc = new Float64Array(12), keyW = 0;
+  const MIN_RMS = opts.minRms || 0.0004;                 // very low: noise is rejected by the model, so a quiet speaker across the room still counts
 
   function push(buf, sr) {
-    const { chroma, rms } = spectrumChroma(buf, sr, a4);
-    let n = 0; for (const x of chroma) n += x * x; n = Math.sqrt(n);
-    if (rms < MIN_RMS || n === 0) { quiet++; return state(); }
+    const n = buf.length, { mag, rms } = mags(buf);
+    if (rms < MIN_RMS) { quiet++; return state(); }
+    const tu = tuningOffset(mag, n, sr, a4), a4e = a4 * Math.pow(2, tu.off / 12);
+    const pk = peakChroma(mag, n, sr, a4e), nn = nnls(mag, n, sr, a4e);
+    let tot = 0; for (let i = 0; i < 12; i++) tot += pk.all[i] + nn.all[i]; if (!(tot > 0)) { quiet++; return state(); }
     quiet = 0;
-    const u = chroma.map((x) => x / n);
-    let sim = 0; if (have) { let a = 0, b = 0; for (let i = 0; i < 12; i++) { sim += u[i] * sm[i]; a += sm[i] * sm[i]; b += u[i] * u[i]; } sim /= Math.sqrt(a * b) || 1; }
-    if (!have || sim < 0.5) { sm = Float64Array.from(u); have = true; }   // a very different sound (a new chord): start from it instead of blending with the old chord
-    else for (let i = 0; i < 12; i++) sm[i] = 0.68 * sm[i] + 0.32 * u[i];
+    const p = softmax(netScores([pk.all, pk.bass, nn.all, nn.bass].map((v) => l2(v, NET.p))));
+    let sum = 0; for (let k = 0; k < 84; k++) sum += post[k];
+    const np = new Float64Array(84); let z = 0;
+    for (let k = 0; k < 84; k++) { np[k] = (STAY * post[k] + (1 - STAY) * sum / 84) * Math.pow(p[k], GAMMA); z += np[k]; }
+    for (let k = 0; k < 84; k++) post[k] = np[k] / z;
+    have = true;
+    const u = l2(nn.all, 1);                                 // the key is judged from the long-term pitch-class mix
     for (let i = 0; i < 12; i++) keyAcc[i] = keyAcc[i] * 0.9985 + u[i];
     keyW = keyW * 0.9985 + 1;
     return state();
   }
 
-  // Priority: 1) root + 3rd decide major / minor, 2) the 5th decides dim / aug (only if the 5th is really lowered / raised),
-  // 3) a 7th only when it clearly sounds, otherwise the chord is rounded to the plain major / minor triad.
-  const THIRD = { '': 4, m: 3, dim: 3, aug: 4, '7': 4, maj7: 4, m7: 3 };
-  function score(t) {
-    const q = t.q, c = (k) => sm[(t.root + k) % 12];
-    let sc = cos(sm, t.p);
-        const mean3 = (c(0) + c(THIRD[q])) / 2 || 1e-9;                      // 7ths are judged against the root and 3rd only (the 5th may be missing)
-    if (q === '' || q === 'm') sc += 0.04;                               // major / minor are the default answer
-    if (q === 'dim' && !(c(6) > c(7) * 1.1)) sc -= 0.3;                  // dim needs a lowered 5th and no natural 5th
-    if (q === 'aug' && !(c(8) > c(7) * 1.1)) sc -= 0.3;                  // aug needs a raised 5th and no natural 5th
-    const sev = SEVENTH[t.q];
-    if (sev !== undefined) {
-      const thr = q === 'maj7' ? 0.5 : 0.38, r7 = c(sev) / mean3, other = c(sev === 10 ? 11 : 10) / mean3;
-      if (r7 < thr) sc -= 0.2;                                           // 7th not clearly there: not a 7th chord
-      else if (other > 0.85 * r7) sc -= 0.2;                              // b7 and maj7 both sound: unclear, stay with the triad
-    } else if (q === '' || q === 'm') {
-      const r7 = Math.max(c(10), c(11)) / mean3;
-      if (r7 >= 0.38) sc -= 0.08 * Math.min(1, 0.3 + (r7 - 0.38) / 0.3);  // a clear 7th makes the plain triad a worse fit
-    }
-    return sc;
-  }
-
   function state() {
     if (!have) return { chord: null, confidence: 0, candidates: [], suggestion: null, keys: [], silent: true };
-    const scored = TEMPLATES.map((t) => ({ root: t.root, q: t.q, score: score(t) })).sort((a, b) => b.score - a.score);
-    const best = scored[0];
-    // hysteresis: a different chord must beat the current one for 2 updates in a row
-    const curNow = cur ? scored.find((s) => s.root === cur.root && s.q === cur.q) : null;
-    if (!cur) { cur = { root: best.root, q: best.q }; curScore = best.score; pending = null; }
-    else if (best.root === cur.root && best.q === cur.q) { pending = null; curScore = best.score; }
-    else if (best.score - curNow.score > 0.04) {
-      if (pending && pending.root === best.root && pending.q === best.q) pendN++; else { pending = { root: best.root, q: best.q }; pendN = 1; }
-      if (pendN >= (best.root === cur.root ? 4 : 2)) { cur = { root: best.root, q: best.q }; curScore = best.score; pending = null; }
-    } else { pending = null; curScore = curNow.score; }
-    const curS = scored.find((s) => s.root === cur.root && s.q === cur.q);
-    const second = scored.find((s) => !(s.root === cur.root && s.q === cur.q) && !(s.root === cur.root && (SEVENTH[s.q] !== undefined || SEVENTH[cur.q] !== undefined)));
-    const conf = Math.max(0, Math.min(1, (curS.score - 0.55) / 0.4)) * Math.max(0.2, Math.min(1, 0.6 + (curS.score - second.score) * 6));
-    const suggestion = null;
-    return { chord: cur, confidence: conf, candidates: scored.slice(0, 3), suggestion, keys: keys(), silent: quiet > 6 };
+    let best = 0; for (let k = 1; k < 84; k++) if (post[k] > post[best]) best = k;
+    if (cur < 0 || post[cur] < 0.8 * post[best]) cur = best;      // a close call keeps the chord on screen (no flicker)
+    const order = Array.from(post.keys()).sort((a, b) => post[b] - post[a]).slice(0, 3);
+    const mk = (k) => ({ root: (k / 7) | 0, q: QUALITIES[k % 7].id, score: post[k] });
+    return { chord: { root: (cur / 7) | 0, q: QUALITIES[cur % 7].id }, confidence: post[cur], candidates: order.map(mk), suggestion: null, keys: keys(), silent: quiet > 6 };
   }
 
   function keys() {
@@ -133,7 +110,7 @@ export function createChordAnalyzer(opts = {}) {
   return {
     push,
     setA4(x) { a4 = x; },
-    resetChord() { cur = null; pending = null; sm = new Float64Array(12); have = false; },
+    resetChord() { post = new Float64Array(84).fill(1 / 84); have = false; cur = -1; },
     resetKey() { keyAcc = new Float64Array(12); keyW = 0; },
     get state() { return state(); },
   };

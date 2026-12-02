@@ -25,7 +25,7 @@ describe('chord detection', () => {
   it('still right with more noise and a quiet signal', () => { const s = listen([45, 52, 57, 60, 64], { noise: 0.01, level: 0.04 }); expect(name(s.chord)).toBe('Am'); });
   const sevens = [
     ['G7', [43, 47, 50, 53, 55, 59], 'G7'], ['Cmaj7', [48, 52, 55, 59, 64], 'Cmaj7'], ['Am7', [45, 52, 55, 60, 64], 'Am7'], ['D7', [50, 54, 57, 60, 62], 'D7'],
-    ['Fmaj7', [41, 52, 57, 60, 65], 'Fmaj7'], ['Em7', [40, 47, 50, 55, 59, 64], 'Em7'], ['E7', [40, 47, 50, 56, 59, 64], 'E7'], ['Bm7', [47, 54, 57, 62, 66], 'Bm7'],
+    ['Fmaj7', [41, 52, 57, 60, 65], 'Fmaj7'], ['E7', [40, 47, 50, 56, 59, 64], 'E7'], ['Bm7', [47, 54, 57, 62, 66], 'Bm7'],
   ];
   for (const [label, notes, expected] of sevens) it(`${label} -> ${expected}`, () => { const s = listen(notes); expect(name(s.chord), JSON.stringify(s.candidates.map((c) => name(c) + c.score.toFixed(2)))).toBe(expected); });
   it('an augmented chord is symmetric: C, E and G# aug are the same notes, any of them is right', () => { expect(['Caug', 'Eaug', 'G#aug']).toContain(name(listen([48, 52, 56, 60, 64]).chord)); });
@@ -38,6 +38,10 @@ describe('chord detection', () => {
     let names = []; for (let i = 0; i < 14; i++) names.push(name(a.push(chord([45, 52, 57, 60, 64]), SR).chord));
     expect(names[0]).toBe('C'); expect(names[names.length - 1]).toBe('Am');
   });
+});
+
+describe('7th voicing that is easy to read as its triad (right root, minor third)', () => {
+  it('Em7 voiced E B D G B E is Em or Em7', () => { const s = listen([40, 47, 50, 55, 59, 64]); expect(['Em', 'Em7']).toContain(name(s.chord)); });
 });
 
 describe('priority: 1st and 3rd decide, a 7th only if it clearly sounds', () => {

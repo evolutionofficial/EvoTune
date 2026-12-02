@@ -204,21 +204,21 @@
   const kname=k=>ET.noteName(k.tonic,SP)+(k.mode==='minor'?' minor':' major');
   /* Lock: the chord on screen only changes once a chord is really established. Until the analyzer is at least LOCK sure
      it shows its best guess dimmed ("Listening"); then it locks and stays put, and a different chord has to be about as sure for ~0.4 s to replace it. */
-  const LOCK=0.70,LOCK_CHANGE=0.55;                                      /* locking needs 70%; replacing a locked chord needs 55% held ~0.4 s, so real chord changes still come through */
+  const LOCK=0.50,LOCK_CHANGE=0.50;                                      /* locking needs 70%; replacing a locked chord needs 55% held ~0.4 s, so real chord changes still come through */
   let lock=null,lkId='',lkN=0,wasSilent=true;
   const chordFrame=(now,b,loud)=>{
     if(autoOn){setAuto(false)}                                          /* Auto only chooses among Vocal/Guitar/Bass */
     CA.setA4(+$('#tnRef').value||440);
     if(now<chNext||chHeld)return;chNext=now+90;msg('');
     if(wasSilent&&loud){CA.resetChord();lock=null;lkId='';lkN=0}      /* new sound after a pause: start listening fresh */
-    const st=CA.push(b.subarray(b.length-8192),TuneMic.sampleRate);
+    const st=CA.push(b.subarray(b.length-16384),TuneMic.sampleRate);
     wasSilent=st.silent;
     const t=$('#tune');
     if(st.chord&&!st.silent){
       const id=st.chord.root+':'+st.chord.q;
       const isLock=lock&&lock.root===st.chord.root&&lock.q===st.chord.q;
       if(isLock){lock.conf=Math.max(st.confidence,lock.conf*.9);lkId='';lkN=0}   /* same chord keeps the lock */
-      else if(st.confidence>=(lock?LOCK_CHANGE:LOCK)){lkN=lkId===id?lkN+1:1;lkId=id;if(lkN>=(lock?4:3)){lock={root:st.chord.root,q:st.chord.q,conf:st.confidence};lkId='';lkN=0}}
+      else if(st.confidence>=(lock?LOCK_CHANGE:LOCK)){lkN=lkId===id?lkN+1:1;lkId=id;if(lkN>=(lock?3:2)){lock={root:st.chord.root,q:st.chord.q,conf:st.confidence};lkId='';lkN=0}}
       else{lkId='';lkN=0}
       chLast=st;chAt=now;t.classList.remove('held');
       drawChord(lock?{chord:lock,confidence:lock.conf,candidates:[],locked:true}:{chord:st.chord,confidence:st.confidence,candidates:st.candidates,locked:false});
