@@ -6,8 +6,7 @@
   const KIND_KEY='evotune.gtrSnd',BANK={acoustic:'gtr_acoustic',electric:'gtr_electric',bass:'bass'};
   let kind='acoustic';try{const k=localStorage.getItem(KIND_KEY);if(k==='electric'||k==='acoustic')kind=k}catch(e){}
   let ctx=null,out=null,voice=null,tail=0;const banks={},bufs=new Map();
-  const audio=()=>{if(!ctx){const AC=window.AudioContext||window.webkitAudioContext;ctx=new AC({latencyHint:'interactive'});out=ctx.createGain();out.gain.value=.9;
-    const comp=ctx.createDynamicsCompressor();out.connect(comp);comp.connect(ctx.destination)}
+  const audio=()=>{if(!ctx){const AC=window.AudioContext||window.webkitAudioContext;ctx=new AC({latencyHint:'interactive'});out=ET.loudChain(ctx)}
     if(ctx.state!=='running')ctx.resume().catch(()=>{});return ctx};
   const bank=f=>banks[f]||(banks[f]=fetch('sounds/'+f+'.json').then(r=>{if(!r.ok)throw new Error('sound');return r.json()}).catch(e=>{delete banks[f];throw e}));
   const zoneOf=(bk,m)=>bk.zones.find(z=>m>=z.lo&&m<=z.hi)||bk.zones.reduce((a,z)=>Math.abs(m-(z.lo+z.hi)/2)<Math.abs(m-(a.lo+a.hi)/2)?z:a);
@@ -32,7 +31,7 @@
       const t=c.currentTime+.01,s=c.createBufferSource(),g=c.createGain();
       s.buffer=buf;s.playbackRate.value=Math.pow(2,(100*midi-(z.op-100*(z.ct||0)-(z.ft||0)))/1200);
       if(z.ls>1&&z.ls<z.le){s.loop=true;s.loopStart=z.ls/z.sr;s.loopEnd=z.le/z.sr}
-      g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(bk.gain*(mode()==='bass'?1.1:1),t+.004);
+      g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(ET.bankGain(f,bk)*(mode()==='bass'?1.1:1),t+.004);
       g.gain.setTargetAtTime(0,t+1.4,2.4);                                     /* rings, then fades by itself */
       s.connect(g);g.connect(out);s.start(t);s.stop(t+9);
       voice={s,g,midi,btn};if(btn)btn.classList.add('pl');

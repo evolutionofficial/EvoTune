@@ -944,7 +944,35 @@ function createSpl(opts = {}) {
 
 return {createWeighting,DEFAULT_OFFSET,createSpl};
 })();
-const ET=Object.assign({},__m_fft,__m_notes,__m_pitch,__m_vocal,__m_tunings,__m_source,__m_smooth,__m_chord,__m_scale,__m_drum,__m_drumprofile,__m_rta,__m_spl);
+const __m_loud=(()=>{
+// Loud, clear output for the reference sounds (string notes and the chord chart), made for noisy rooms.
+// The General MIDI samples are recorded at very different levels (guitar about -17 dBFS RMS, piano about -29), so every bank gets a
+// multiplier that brings it to one level (RMS 0.2, about -14 dBFS before the limiter). The chain then compresses hard, adds make-up gain
+// and ends in a soft ceiling, so the sound is as loud as it can be and never clips. Quiet rooms: use the phone's volume.
+const BANK_LEVEL = { gtr_acoustic: 1.5, gtr_electric: 1.48, bass: 1.57, piano: 5.6, pad: 3.3, strings: 3.4, brass: 3.1, synth: 3.3 };
+const ORGAN_LEVEL = 0.26; // the built-in organ synth: was 0.17
+const KNEE = 0.7;         // below this the signal passes untouched; above it bends smoothly towards CEILING
+const CEILING = 0.92;     // highest sample value that can leave the chain (-0.7 dBFS); leaves room for small overshoot
+function bankGain(file, bank) { return bank.gain * (BANK_LEVEL[file] || 1); }
+function softCurve(n = 2048, ceil = CEILING) {
+  const c = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; const a = Math.abs(x), y = a <= KNEE ? a : KNEE + (ceil - KNEE) * Math.tanh((a - KNEE) / (ceil - KNEE)); c[i] = x < 0 ? -y : y; }
+  return c;
+}
+// Returns the node every sound connects to. out -> compressor -> make-up gain -> soft ceiling -> speaker.
+function loudChain(ctx) {
+  const out = ctx.createGain(), fin = ctx.createGain(), comp = ctx.createDynamicsCompressor(), mk = ctx.createGain(), sh = ctx.createWaveShaper();
+  comp.threshold.value = -16; comp.knee.value = 4; comp.ratio.value = 20; comp.attack.value = 0.003; comp.release.value = 0.12;
+  mk.gain.value = 2.2;
+  fin.gain.value = 0.95; // catches the small overshoot the 2x oversampling can add
+  sh.curve = softCurve(); sh.oversample = '2x';
+  out.connect(comp); comp.connect(mk); mk.connect(sh); sh.connect(fin); fin.connect(ctx.destination);
+  return out;
+}
+
+return {BANK_LEVEL,ORGAN_LEVEL,KNEE,CEILING,bankGain,softCurve,loudChain};
+})();
+const ET=Object.assign({},__m_fft,__m_notes,__m_pitch,__m_vocal,__m_tunings,__m_source,__m_smooth,__m_chord,__m_scale,__m_drum,__m_drumprofile,__m_rta,__m_spl,__m_loud);
 
 /* EvoMic: one dependable microphone for every Evo app.
    Plain script, no dependencies: copy this single file into any app (it defines the global `EvoMic`).
@@ -1532,8 +1560,7 @@ const TuneStr=(()=>{
   let ctx=null,out=null,voice=null,tok=0;
   function audio(){
     if(!ctx){const A=window.AudioContext||window.webkitAudioContext;ctx=new A({latencyHint:'interactive'});
-      const comp=ctx.createDynamicsCompressor();comp.threshold.value=-14;comp.ratio.value=6;comp.attack.value=.01;comp.release.value=.2;
-      out=ctx.createGain();out.gain.value=.9;out.connect(comp);comp.connect(ctx.destination)}
+      out=ET.loudChain(ctx)}
     if(ctx.state!=='running')ctx.resume();
     return ctx;
   }
@@ -1564,7 +1591,7 @@ const TuneStr=(()=>{
     const c=audio(),t=c.currentTime,g=c.createGain(),lp=c.createBiquadFilter();
     lp.type='lowpass';lp.frequency.value=3200;lp.Q.value=.3;
     env(g,t,.06);g.connect(lp);lp.connect(out);
-    const notes=voicing(root,q),srcs=[],per=.17/Math.sqrt(notes.length);
+    const notes=voicing(root,q),srcs=[],per=ET.ORGAN_LEVEL/Math.sqrt(notes.length);
     for(const m of notes){const f=440*Math.pow(2,(m-69)/12);
       for(const [mul,a] of [[1,1],[2,.55],[3,.18],[4,.28],[.5,m<60?.25:0]]){
         if(!a)continue;const o=c.createOscillator(),n=c.createGain();o.type='sine';o.frequency.value=f*mul;o.detune.value=(Math.random()-.5)*5;n.gain.value=a*per;o.connect(n);n.connect(g);o.start(t);srcs.push(o)}}
@@ -1588,7 +1615,7 @@ const TuneStr=(()=>{
         const s=c.createBufferSource();s.buffer=p.b;
         s.playbackRate.value=Math.pow(2,((100*p.m-(z.op-100*z.ct-z.ft))+d)/1200);
         if(z.ls>1&&z.ls<z.le){s.loop=true;s.loopStart=z.ls/z.sr;s.loopEnd=z.le/z.sr}
-        const n=c.createGain();n.gain.value=bk.gain*l.g/Math.sqrt(dets.length);
+        const n=c.createGain();n.gain.value=ET.bankGain(l.f,bk)*l.g/Math.sqrt(dets.length);
         s.connect(n);n.connect(lgs[p.li]);s.start(t);srcs.push(s)}}
     return {g,srcs,lp,rel:Math.max(...snd.layers.map(l=>l.r))};
   }
@@ -1673,8 +1700,7 @@ const TuneStr=(()=>{
   const KIND_KEY='evotune.gtrSnd',BANK={acoustic:'gtr_acoustic',electric:'gtr_electric',bass:'bass'};
   let kind='acoustic';try{const k=localStorage.getItem(KIND_KEY);if(k==='electric'||k==='acoustic')kind=k}catch(e){}
   let ctx=null,out=null,voice=null,tail=0;const banks={},bufs=new Map();
-  const audio=()=>{if(!ctx){const AC=window.AudioContext||window.webkitAudioContext;ctx=new AC({latencyHint:'interactive'});out=ctx.createGain();out.gain.value=.9;
-    const comp=ctx.createDynamicsCompressor();out.connect(comp);comp.connect(ctx.destination)}
+  const audio=()=>{if(!ctx){const AC=window.AudioContext||window.webkitAudioContext;ctx=new AC({latencyHint:'interactive'});out=ET.loudChain(ctx)}
     if(ctx.state!=='running')ctx.resume().catch(()=>{});return ctx};
   const bank=f=>banks[f]||(banks[f]=fetch('sounds/'+f+'.json').then(r=>{if(!r.ok)throw new Error('sound');return r.json()}).catch(e=>{delete banks[f];throw e}));
   const zoneOf=(bk,m)=>bk.zones.find(z=>m>=z.lo&&m<=z.hi)||bk.zones.reduce((a,z)=>Math.abs(m-(z.lo+z.hi)/2)<Math.abs(m-(a.lo+a.hi)/2)?z:a);
@@ -1699,7 +1725,7 @@ const TuneStr=(()=>{
       const t=c.currentTime+.01,s=c.createBufferSource(),g=c.createGain();
       s.buffer=buf;s.playbackRate.value=Math.pow(2,(100*midi-(z.op-100*(z.ct||0)-(z.ft||0)))/1200);
       if(z.ls>1&&z.ls<z.le){s.loop=true;s.loopStart=z.ls/z.sr;s.loopEnd=z.le/z.sr}
-      g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(bk.gain*(mode()==='bass'?1.1:1),t+.004);
+      g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(ET.bankGain(f,bk)*(mode()==='bass'?1.1:1),t+.004);
       g.gain.setTargetAtTime(0,t+1.4,2.4);                                     /* rings, then fades by itself */
       s.connect(g);g.connect(out);s.start(t);s.stop(t+9);
       voice={s,g,midi,btn};if(btn)btn.classList.add('pl');

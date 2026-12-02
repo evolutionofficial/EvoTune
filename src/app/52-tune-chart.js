@@ -61,8 +61,7 @@
   let ctx=null,out=null,voice=null,tok=0;
   function audio(){
     if(!ctx){const A=window.AudioContext||window.webkitAudioContext;ctx=new A({latencyHint:'interactive'});
-      const comp=ctx.createDynamicsCompressor();comp.threshold.value=-14;comp.ratio.value=6;comp.attack.value=.01;comp.release.value=.2;
-      out=ctx.createGain();out.gain.value=.9;out.connect(comp);comp.connect(ctx.destination)}
+      out=ET.loudChain(ctx)}
     if(ctx.state!=='running')ctx.resume();
     return ctx;
   }
@@ -93,7 +92,7 @@
     const c=audio(),t=c.currentTime,g=c.createGain(),lp=c.createBiquadFilter();
     lp.type='lowpass';lp.frequency.value=3200;lp.Q.value=.3;
     env(g,t,.06);g.connect(lp);lp.connect(out);
-    const notes=voicing(root,q),srcs=[],per=.17/Math.sqrt(notes.length);
+    const notes=voicing(root,q),srcs=[],per=ET.ORGAN_LEVEL/Math.sqrt(notes.length);
     for(const m of notes){const f=440*Math.pow(2,(m-69)/12);
       for(const [mul,a] of [[1,1],[2,.55],[3,.18],[4,.28],[.5,m<60?.25:0]]){
         if(!a)continue;const o=c.createOscillator(),n=c.createGain();o.type='sine';o.frequency.value=f*mul;o.detune.value=(Math.random()-.5)*5;n.gain.value=a*per;o.connect(n);n.connect(g);o.start(t);srcs.push(o)}}
@@ -117,7 +116,7 @@
         const s=c.createBufferSource();s.buffer=p.b;
         s.playbackRate.value=Math.pow(2,((100*p.m-(z.op-100*z.ct-z.ft))+d)/1200);
         if(z.ls>1&&z.ls<z.le){s.loop=true;s.loopStart=z.ls/z.sr;s.loopEnd=z.le/z.sr}
-        const n=c.createGain();n.gain.value=bk.gain*l.g/Math.sqrt(dets.length);
+        const n=c.createGain();n.gain.value=ET.bankGain(l.f,bk)*l.g/Math.sqrt(dets.length);
         s.connect(n);n.connect(lgs[p.li]);s.start(t);srcs.push(s)}}
     return {g,srcs,lp,rel:Math.max(...snd.layers.map(l=>l.r))};
   }
