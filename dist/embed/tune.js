@@ -2135,7 +2135,7 @@ window.TuneDrum=(()=>{
    Freeze keeps the picture, Set reference keeps a line to compare before and after an EQ change, Snapshot saves the picture as an image.
    The phone microphone is not calibrated, so levels are for comparing. Maths is src/core/rta.js; this file is the screen. */
 window.TuneRta=(()=>{
-  const $=s=>document.querySelector(s),WIN=16384,TOP=-10,ROWS=256,LO=20,HI=20000;
+  const $=s=>document.querySelector(s),WIN=16384,TOP=0,ROWS=256,LO=20,HI=20000;
   let N=32768,COLS=300,TICK=40;   /* the light setting: no zero-padding, a column every 50 ms (still 12 s of history) */   /* 16384 samples of sound, zero-padded to 32768 points: smoother between bins, a finer picture at the low end */
   let BOT=-90;   /* the bottom of the picture; Range 60/80/90 dB */
   const K={n:'evotune.rta.n',v:'evotune.rta.view',s:'evotune.rta.speed',t:'evotune.rta.tone',r:'evotune.rta.range',m:'evotune.rta.smooth'};
@@ -2145,7 +2145,7 @@ window.TuneRta=(()=>{
   let view=ls(K.v,'bars');if(!['bars','curve','sg'].includes(view))view='bars';
   let tone=ls(K.t,'mu');if(tone!=='mu'&&tone!=='raw')tone='mu';   /* mu: musical (+4.5 dB per octave, smoothed), raw: as measured */
   let tB=new Float64Array(0);const tR=new Float64Array(ROWS),TILT=4.5;let kerR=null,kerB=null;
-  let range=ls(K.r,'80');if(!['60','80','90'].includes(range))range='80';BOT=-10-+range;
+  let range=ls(K.r,'80');if(!['60','80','90'].includes(range))range='80';BOT=TOP-+range;
   let smooth=ls(K.m,'6');if(!['off','6','3','1'].includes(smooth))smooth='6';   /* smoothing of bars, curve and spectrogram, in octaves: 1/6, 1/3, 1 */
   let speed=ls(K.s,'med');if(!ET.SPEEDS[speed])speed='med';
   let lay,R,RF=ET.createRta({n:ROWS}),topBand=-1,disp=new Float64Array(0),dispP=new Float64Array(0),dRows=new Float64Array(ROWS).fill(BOT),dRowsP=new Float64Array(ROWS).fill(BOT),target=null,tDraw=0,cw=0,ch=0,dpr=1,ref=null;
@@ -2334,7 +2334,7 @@ window.TuneRta=(()=>{
   $('#tnRtaSeg').onclick=e=>{const b=e.target.closest('button');if(!b||+b.dataset.n===n)return;build(+b.dataset.n);sv(K.n,n);$('#tnRtaFz').textContent='Freeze';$('#tnRtaFz').setAttribute('aria-pressed','false')};
   $('#tnRtaView').onclick=e=>{const b=e.target.closest('button');if(b)setView(b.dataset.v)};
   $('#tnRtaTn').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.t===tone)return;tone=b.dataset.t;sv(K.t,tone);setTone();target=null;disp.fill(BOT);dispP.fill(BOT);dRows.fill(BOT);dRowsP.fill(BOT);if(ref){ref=ref.preset?refFrom(ref.preset):null;refBtn()}clearSg()};
-  $('#tnRtaRg').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.r===range)return;range=b.dataset.r;sv(K.r,range);BOT=-10-+range;applyRg();target=null;disp.fill(BOT);dispP.fill(BOT);dRows.fill(BOT);dRowsP.fill(BOT);clearSg()};
+  $('#tnRtaRg').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.r===range)return;range=b.dataset.r;sv(K.r,range);BOT=TOP-+range;applyRg();target=null;disp.fill(BOT);dispP.fill(BOT);dRows.fill(BOT);dRowsP.fill(BOT);clearSg()};
   $('#tnRtaSm').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.m===smooth)return;smooth=b.dataset.m;sv(K.m,smooth);setSm();if(ref&&ref.preset)ref=refFrom(ref.preset);target=null;disp.fill(BOT);dispP.fill(BOT);dRows.fill(BOT);dRowsP.fill(BOT)};
   const applyRg=()=>document.querySelectorAll('#tnRtaRg button').forEach(x=>x.classList.toggle('on',x.dataset.r===range));
   $('#tnRtaSp').onclick=e=>{const b=e.target.closest('button');if(!b||!ET.SPEEDS[b.dataset.s])return;speed=b.dataset.s;sv(K.s,speed);applySpeed()};
