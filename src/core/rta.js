@@ -4,14 +4,14 @@
 // Levels are in dB relative to a full-scale sine (a sine at full scale reads about 0 dB). The phone microphone is not calibrated and
 // rolls off at the bottom, so the numbers are good for comparing (before / after, which band sticks out) and not for absolute level.
 
-// Band layouts. 28 = the ISO 1/3-octave centres, 31.5 Hz to 16 kHz. Any other count (48, 60 ...) spaces that many centres evenly on a log
+// Band layouts. 31 = the ISO 1/3-octave centres, 20 Hz to 20 kHz (the full audio range). Any other count (48, 60 ...) spaces that many centres evenly on a log
 // scale over the same range, so every layout covers the same span and a band's edges are the geometric midpoints to its neighbours.
-export const ISO = [31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000];
-export const LAYOUTS = [28, 48, 60];
+export const ISO = [20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000];
+export const LAYOUTS = [31, 48, 60];
 export function layout(n) {
   let centers;
   if (n === ISO.length) centers = ISO.slice();
-  else { const r = Math.pow(16000 / 31.5, 1 / (n - 1)); centers = Array.from({ length: n }, (_, i) => 31.5 * Math.pow(r, i)); }
+  else { const r = Math.pow(20000 / 20, 1 / (n - 1)); centers = Array.from({ length: n }, (_, i) => 20 * Math.pow(r, i)); }
   const lo = [], hi = [];
   for (let i = 0; i < n; i++) {
     const down = i ? Math.sqrt(centers[i] * centers[i - 1]) : centers[0] / Math.sqrt(centers[1] / centers[0]);

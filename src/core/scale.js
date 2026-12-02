@@ -57,13 +57,19 @@ export function analyzeDo(rounded, hist) {
   for (let d = 0; d < 12; d++) {
     const sc = new Set(scalePcs(d)), out = sung.filter((p) => !sc.has(p)).sort((a, b) => rounded[b] - rounded[a]);
     let outW = 0; for (const p of out) outW += rounded[p];
-    rows.push({ doPc: d, out, outW, score: rank.get(d) ?? 0 });
+    let allOut = 0; for (let p = 0; p < 12; p++) if (!sc.has(p)) allOut += rounded[p];          // every sung note outside the scale, even the faint ones
+    rows.push({ doPc: d, out, outW, frac: total > 0 ? allOut / total : 0, score: rank.get(d) ?? 0 });
   }
-  let fit = rows.filter((r) => r.out.length === 0), approx = false;
-  if (!fit.length) { approx = true; const m = Math.min(...rows.map((r) => r.outW)); fit = rows.filter((r) => r.outW <= m + 1e-9); fit = fit.concat(rows.filter((r) => !fit.includes(r)).sort((a, b) => a.outW - b.outW).slice(0, Math.max(0, 3 - fit.length))); }
-  fit.sort((a, b) => b.score - a.score);
-  const best = fit[0].score; let z = 0; for (const r of fit) z += Math.exp((r.score - best) * 14);
-  const fits = fit.map((r) => ({ doPc: r.doPc, confidence: Math.exp((r.score - best) * 14) / z, out: r.out }));
+  // A scale fits when no real note is outside it. A few stray notes (a mis-heard pitch, a note slid through) must not rule the true Do out:
+  // a Do that has only a small share of the singing outside its scale still counts, and is ranked lower by that share.
+  const STRAY = 0.05;
+  for (const r of rows) r.rank = r.score - 3 * r.frac;
+  const minFrac = Math.min(...rows.map((r) => r.frac));
+  let fit = rows.filter((r) => r.out.length === 0 || r.frac <= minFrac + STRAY), approx = false;
+  if (!fit.some((r) => r.out.length === 0)) { approx = true; const m = Math.min(...rows.map((r) => r.outW)); fit = rows.filter((r) => r.outW <= m + 1e-9); fit = fit.concat(rows.filter((r) => !fit.includes(r)).sort((a, b) => a.outW - b.outW).slice(0, Math.max(0, 3 - fit.length))); }
+  fit.sort((a, b) => b.rank - a.rank);
+  const best = fit[0].rank; let z = 0; for (const r of fit) z += Math.exp((r.rank - best) * 14);
+  const fits = fit.map((r) => ({ doPc: r.doPc, confidence: Math.exp((r.rank - best) * 14) / z, out: r.out }));
   const excluded = rows.filter((r) => !fit.includes(r)).sort((a, b) => a.outW - b.outW).map((r) => ({ doPc: r.doPc, out: r.out }));
   const hints = [];
   if (fits.length > 1 && fits.length <= 6) for (let p = 0; p < 12; p++) {

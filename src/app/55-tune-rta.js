@@ -1,4 +1,4 @@
-/* EvoTune: RTA mode. A real-time analyser: 28, 48 or 60 bars (31 Hz to 16 kHz; 28 is the standard third-octave set) with peak-hold marks,
+/* EvoTune: RTA mode. A real-time analyser: 31, 48 or 60 bars (20 Hz to 20 kHz; 31 is the standard third-octave set) with peak-hold marks,
    and the strongest frequency as Hz and note. Freeze keeps the picture to compare before and after an EQ change; Reset peaks clears the marks.
    The phone microphone is not calibrated, so levels are for comparing. Maths is src/core/rta.js; this file is the screen. */
 window.TuneRta=(()=>{
@@ -17,7 +17,7 @@ window.TuneRta=(()=>{
   const build=k=>{
     n=k;lay=ET.layout(n);R=ET.createRta({n});
     disp=new Float64Array(n).fill(BOT);dispP=new Float64Array(n).fill(BOT);target=null;topBand=-1;
-    const lab=[[31.5,'31'],[125,'125'],[500,'500'],[2000,'2k'],[8000,'8k'],[16000,'16k']];
+    const lab=[[20,'20'],[100,'100'],[500,'500'],[2000,'2k'],[8000,'8k'],[20000,'20k']];
     axis.innerHTML=lab.map(([f,t])=>{let b=0;for(let i=1;i<n;i++)if(Math.abs(Math.log(lay.centers[i]/f))<Math.abs(Math.log(lay.centers[b]/f)))b=i;return '<span style="left:'+((b+0.5)/n*100).toFixed(2)+'%">'+t+'</span>'}).join('');
     document.querySelectorAll('#tnRtaSeg button').forEach(x=>x.classList.toggle('on',+x.dataset.n===n));
     $('#tnRtaFz').classList.remove('on');
@@ -70,7 +70,7 @@ window.TuneRta=(()=>{
       for(let k=0;k<=N/2;k++)mag[k]=Math.hypot(re[k],im[k]);
       const o=R.push(ET.bandLevels(mag,sr,N,lay,WIN),now);
       target={bars:Float64Array.from(o.bars),peaks:Float64Array.from(o.peaks)};
-      if(now-tRead>150){tRead=now;readout(ET.peak(mag,sr,N,40,16000,WIN))}                  /* the number is read a few times a second, so it can be read */
+      if(now-tRead>150){tRead=now;readout(ET.peak(mag,sr,N,20,20000,WIN))}                  /* the number is read a few times a second, so it can be read */
     }
     render(now);
   };

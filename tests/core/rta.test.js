@@ -18,13 +18,13 @@ const argmax = (a) => a.reduce((b, v, i) => (v > a[b] ? i : b), 0);
 const nearest = (lay, f) => lay.centers.reduce((b, c, i) => (Math.abs(Math.log(c / f)) < Math.abs(Math.log(lay.centers[b] / f)) ? i : b), 0);
 
 describe('layouts', () => {
-  it('28 is the ISO set and every layout covers 31.5 Hz to 16 kHz with edges that touch', () => {
-    expect(layout(28).centers[15]).toBe(1000);
+  it('31 is the ISO set and every layout covers 20 Hz to 20 kHz with edges that touch', () => {
+    expect(layout(31).centers[17]).toBe(1000);
     for (const n of LAYOUTS) {
       const l = layout(n);
       expect(l.n).toBe(n);
-      expect(l.centers[0]).toBeCloseTo(31.5, 6);
-      expect(l.centers[n - 1]).toBeCloseTo(16000, 3);
+      expect(l.centers[0]).toBeCloseTo(20, 6);
+      expect(l.centers[n - 1]).toBeCloseTo(20000, 3);
       for (let i = 0; i < n - 1; i++) expect(l.hi[i]).toBeCloseTo(l.lo[i + 1], 6);
     }
   });
@@ -57,7 +57,7 @@ describe('bands', () => {
     const lay = layout(48), L = bandLevels(mag, SR, P, lay, W), k = argmax(L);
     expect(L[k]).toBeGreaterThan(-9);
     expect(L[k]).toBeLessThan(-3);
-    expect(Math.abs(peak(mag, SR, P, 40, 16000, W).freq - 1000)).toBeLessThan(0.5);
+    expect(Math.abs(peak(mag, SR, P, 20, 20000, W).freq - 1000)).toBeLessThan(0.5);
   });
   it('silence reads very low', () => {
     expect(Math.max(...bandLevels(new Float64Array(N / 2 + 1), SR, N, layout(48)))).toBeLessThan(-100);
