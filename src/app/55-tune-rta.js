@@ -75,7 +75,7 @@ window.TuneRta=(()=>{
   const FGRID=[50,100,200,500,1000,2000,5000,10000,20000];
   const grid=(c,W,H,d,C,left)=>{
     c.lineWidth=1;c.font=(10*d)+'px system-ui,sans-serif';c.textBaseline='bottom';c.fillStyle=C.mut;
-    for(const db of [-20,-40,-60,-80,-100].filter(v=>v>BOT+5)){const y=Math.round(H*(1-pct(db)/100))+0.5;c.strokeStyle='rgba(255,255,255,.07)';c.beginPath();c.moveTo(left,y);c.lineTo(W,y);c.stroke();c.globalAlpha=.55;c.textAlign='left';c.fillText(String(db).replace('-','−'),left+3*d,y-1*d);c.globalAlpha=1}
+    for(const db of [0,-10,-20,-30,-40,-50,-60,-70,-80,-90,-100].filter(v=>v>BOT+3)){const y=Math.round(H*(1-pct(db)/100))+0.5;c.strokeStyle='rgba(255,255,255,.07)';c.beginPath();c.moveTo(left,y);c.lineTo(W,y);c.stroke();c.globalAlpha=.55;c.textAlign='left';c.fillText(String(db).replace('-','−'),left+3*d,db===0?y+9*d:y-1*d);c.globalAlpha=1}
   };
   /* ---- Bars ---- */
   const drawBars=(c,W,H,d,C,mb)=>{
