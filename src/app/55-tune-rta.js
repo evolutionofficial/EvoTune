@@ -242,6 +242,16 @@ window.TuneRta=(()=>{
       else if(a==='i'){b.disabled=true;let ok=false;try{ok=await snapshot()}catch(_){}b.textContent=ok?'Saved ✓':'Could not save';setTimeout(()=>{b.disabled=false;b.textContent='Save screen as image'},1600)}})};
   $('#tnRtaRef').onclick=openSheet;
   $('#tnRtaSnap').onclick=()=>{const b=$('#tnRtaSnap'),m=savePreset();b.textContent=m;setTimeout(()=>{b.textContent='Save preset'},1600)};
+  /* Full screen: tapping the picture lifts the box and its frequency axis into an overlay that fills the screen; the brand stays at the top left, a close button at the top right. */
+  const fsHold=document.createComment('rta-box'),fsHold2=document.createComment('rta-axis');let fsEl=null;
+  const fsClose=()=>{if(!fsEl)return;fsHold.replaceWith(box);fsHold2.replaceWith(axis);fsEl.remove();fsEl=null;document.removeEventListener('keydown',fsKey)};
+  const fsKey=e=>{if(e.key==='Escape')fsClose()};
+  const fsOpen=()=>{if(fsEl)return;const wm=document.querySelector('.hd .wm span'),el=document.createElement('div');el.id='tnRtaFs';el.dataset.v=root.dataset.v||view;
+    el.innerHTML='<div class="fsHd"><span class="wm"><span>'+(wm?wm.innerHTML:'')+'</span></span><button class="ic" type="button" aria-label="Close full screen">✕</button></div><div class="fsBody"></div>';
+    box.before(fsHold);axis.before(fsHold2);const body=el.querySelector('.fsBody');body.append(box,axis);
+    el.querySelector('button').onclick=fsClose;document.body.appendChild(el);fsEl=el;document.addEventListener('keydown',fsKey)};
+  new MutationObserver(()=>{if(fsEl)fsEl.dataset.v=root.dataset.v||view}).observe(root,{attributes:true,attributeFilter:['data-v']});
+  box.addEventListener('click',()=>{if(!fsEl)fsOpen()});
   setup();build(n);applyRg();setView(view);refBtn();
   if($('#tune').dataset.mode==='rta')mode(true);
   return {frame,mode,state:()=>R,bands:()=>n,view:()=>view};
