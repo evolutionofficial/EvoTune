@@ -873,6 +873,33 @@ function peak(mag, sr, N, lo = 40, hi = 16000, win = N) {
   return { freq: (bk + delta) * hz, db: 20 * Math.log10(bm / (win / 4) + 1e-9) };
 }
 
+// Fine log-frequency rows for the curve and the spectrogram: `rows` rows spaced evenly on a log axis from lo to hi Hz. Each row reads the strongest
+// bin inside it (a sine reads 20*log10(A), same scale as bandLevels); rows narrower than one bin are interpolated between the two bins around them.
+function logRows(mag, sr, N, rows, win = N, lo = 20, hi = 20000) {
+  const out = new Float64Array(rows), hz = sr / N, last = mag.length - 1, scale = win / 4, ratio = Math.pow(hi / lo, 1 / rows);
+  for (let r = 0; r < rows; r++) {
+    const f0 = lo * Math.pow(ratio, r), f1 = f0 * ratio, b0 = f0 / hz, b1 = f1 / hz;
+    let m = 0;
+    if (Math.floor(b1) <= Math.ceil(b0)) {                                    // narrower than a bin: interpolate at the middle
+      const c = Math.min(last - 1, Math.max(0, Math.sqrt(b0 * b1))), k = Math.floor(c), fr = c - k;
+      m = mag[k] * (1 - fr) + mag[k + 1] * fr;
+    } else {
+      const k0 = Math.max(1, Math.ceil(b0)), k1 = Math.min(last, Math.floor(b1));
+      for (let k = k0; k <= k1; k++) if (mag[k] > m) m = mag[k];
+    }
+    out[r] = 20 * Math.log10(m / scale + 1e-9);
+  }
+  return out;
+}
+
+// How lively the display is. fallDb / peakFall: dB per second the bars and the peak marks fall; holdMs: how long a peak mark waits; up / dn: easing
+// (milliseconds) of the drawn picture towards the new reading when it rises / falls. Slow is calm and easy to read, Fast follows every hit.
+const SPEEDS = {
+  slow: { fallDb: 9, peakFall: 5, holdMs: 2500, up: 70, dn: 320 },
+  med: { fallDb: 24, peakFall: 12, holdMs: 1500, up: 22, dn: 70 },
+  fast: { fallDb: 80, peakFall: 30, holdMs: 800, up: 7, dn: 26 },
+};
+
 // Smoothing for the bars and the peak-hold marks. push(db, nowMs) -> { bars, peaks } (dB per band).
 //   bars  rise at once and fall at fallDb dB per second, so a short sound is still readable
 //   peaks stay where the bar was highest for holdMs, then fall at peakFall dB per second
@@ -893,13 +920,14 @@ function createRta(opts = {}) {
       }
       return { bars, peaks };
     },
+    set(p) { Object.assign(o, p); },
     freeze(f) { frozen = !!f; if (!frozen) last = null; },
     get frozen() { return frozen; },
     reset() { peaks.set(bars); t.fill(0); },
   };
 }
 
-return {ISO,LAYOUTS,layout,bandLevels,peak,createRta};
+return {ISO,LAYOUTS,layout,bandLevels,peak,logRows,SPEEDS,createRta};
 })();
 const __m_spl=(()=>{
 // Sound level meter maths: A / C frequency weighting (IEC 61672 curves as digital filters), Fast / Slow time weighting, Leq, Max, Min, Peak.
@@ -2140,58 +2168,129 @@ window.TuneDrum=(()=>{
   return api;
 })();
 /* ===== src/app/55-tune-rta.js ===== */
-/* EvoTune: RTA mode. A real-time analyser: 31, 48 or 60 bars (20 Hz to 20 kHz; 31 is the standard third-octave set) with peak-hold marks,
-   and the strongest frequency as Hz and note. Freeze keeps the picture to compare before and after an EQ change; Reset peaks clears the marks.
+/* EvoTune: RTA mode. A real-time analyser with three views of the same sound:
+   Bars (31, 48 or 60 third-octave style bars, 20 Hz to 20 kHz, with peak-hold marks), Curve (a fine, smooth spectrum line) and Spectrogram
+   (frequency up, time to the left: how the sound changed over the last 12 seconds). Speed Slow / Medium / Fast sets how lively it moves.
+   Freeze keeps the picture, Set reference keeps a line to compare before and after an EQ change, Snapshot saves the picture as an image.
    The phone microphone is not calibrated, so levels are for comparing. Maths is src/core/rta.js; this file is the screen. */
 window.TuneRta=(()=>{
-  const $=s=>document.querySelector(s),WIN=16384,N=32768,TOP=-10,BOT=-90,KEY='evotune.rta.n';   /* 16384 samples of sound, zero-padded to 32768 points: smoother between bins, a finer picture at the low end */
-  const box=$('#tnRtaBox'),cv=$('#tnRtaCv'),cx=cv.getContext('2d'),axis=$('#tnRtaX');
-  let n=48;try{const v=+localStorage.getItem(KEY);if(ET.LAYOUTS.includes(v))n=v}catch(e){}
-  let lay,R,topBand=-1,disp=new Float64Array(0),dispP=new Float64Array(0),target=null,tDraw=0,cw=0,ch=0,dpr=1;
+  const $=s=>document.querySelector(s),WIN=16384,N=32768,TOP=-10,BOT=-90,ROWS=256,COLS=300,LO=20,HI=20000;   /* 16384 samples of sound, zero-padded to 32768 points: smoother between bins, a finer picture at the low end */
+  const K={n:'evotune.rta.n',v:'evotune.rta.view',s:'evotune.rta.speed'};
+  const box=$('#tnRtaBox'),cv=$('#tnRtaCv'),cx=cv.getContext('2d'),axis=$('#tnRtaX'),root=$('#tnRta');
+  const ls=(k,d)=>{try{return localStorage.getItem(k)||d}catch(e){return d}},sv=(k,v)=>{try{localStorage.setItem(k,String(v))}catch(e){}};
+  let n=48;{const v=+ls(K.n,0);if(ET.LAYOUTS.includes(v))n=v}
+  let view=ls(K.v,'bars');if(!['bars','curve','sg'].includes(view))view='bars';
+  let speed=ls(K.s,'med');if(!ET.SPEEDS[speed])speed='med';
+  let lay,R,RF=ET.createRta({n:ROWS}),topBand=-1,disp=new Float64Array(0),dispP=new Float64Array(0),dRows=new Float64Array(ROWS).fill(BOT),dRowsP=new Float64Array(ROWS).fill(BOT),target=null,tDraw=0,cw=0,ch=0,dpr=1,ref=null;
   const hann=new Float64Array(WIN),re=new Float64Array(N),im=new Float64Array(N),mag=new Float64Array(N/2+1);
   for(let i=0;i<WIN;i++)hann[i]=0.5-0.5*Math.cos(2*Math.PI*i/(WIN-1));
-  let on=false,tFrame=0,tRead=0;
+  let on=false,tFrame=0,tRead=0,tCol=0;
   const pct=db=>Math.max(0,Math.min(100,(db-BOT)/(TOP-BOT)*100));
   const SPf=()=>window.__tuneSP?window.__tuneSP():{mode:'sharp'};
   const sg=c=>(c>0?'+':c<0?'−':'')+Math.abs(c);
   const hz=f=>f>=1000?(f/1000).toFixed(2)+' kHz':Math.round(f)+' Hz';
+  const fmtF=f=>f>=1000?(f/1000)+'k':String(f);
+  /* spectrogram: one column of colour per analysis, kept as pixels and scrolled left */
+  const sgC=document.createElement('canvas');sgC.width=COLS;sgC.height=ROWS;const sgX=sgC.getContext('2d'),sgI=sgX.createImageData(COLS,ROWS),sgD=sgI.data;
+  const LUT=(()=>{const st=[[0,[4,4,10]],[.2,[27,27,107]],[.4,[122,31,162]],[.6,[224,72,47]],[.8,[245,166,35]],[1,[255,246,200]]],o=new Uint8Array(256*3);
+    for(let i=0;i<256;i++){const t=i/255;let j=1;while(j<st.length-1&&t>st[j][0])j++;const a=st[j-1],b=st[j],u=(t-a[0])/(b[0]-a[0]);for(let c=0;c<3;c++)o[i*3+c]=Math.round(a[1][c]+(b[1][c]-a[1][c])*u)}return o})();
+  const clearSg=()=>{for(let i=0;i<sgD.length;i+=4){sgD[i]=4;sgD[i+1]=4;sgD[i+2]=10;sgD[i+3]=255}sgX.putImageData(sgI,0,0)};
+  const pushCol=rows=>{
+    for(let y=0;y<ROWS;y++){const o=y*COLS*4;sgD.copyWithin(o,o+4,o+COLS*4)}
+    for(let r=0;r<ROWS;r++){const t=Math.round(pct(rows[r])*2.55)*3,o=((ROWS-1-r)*COLS+COLS-1)*4;sgD[o]=LUT[t];sgD[o+1]=LUT[t+1];sgD[o+2]=LUT[t+2];sgD[o+3]=255}
+    sgX.putImageData(sgI,0,0);
+  };
+  const applySpeed=()=>{R.set(ET.SPEEDS[speed]);RF.set(ET.SPEEDS[speed]);document.querySelectorAll('#tnRtaSp button').forEach(x=>x.classList.toggle('on',x.dataset.s===speed))};
   /* (re)build for n bands: the same span, finer or coarser */
   const build=k=>{
-    n=k;lay=ET.layout(n);R=ET.createRta({n});
+    n=k;lay=ET.layout(n);R=ET.createRta({n});applySpeed();ref&&(ref.bars=null);refBtn();
     disp=new Float64Array(n).fill(BOT);dispP=new Float64Array(n).fill(BOT);target=null;topBand=-1;
     const lab=[[20,'20'],[100,'100'],[500,'500'],[2000,'2k'],[8000,'8k'],[20000,'20k']];
     axis.innerHTML=lab.map(([f,t])=>{let b=0;for(let i=1;i<n;i++)if(Math.abs(Math.log(lay.centers[i]/f))<Math.abs(Math.log(lay.centers[b]/f)))b=i;return '<span style="left:'+((b+0.5)/n*100).toFixed(2)+'%">'+t+'</span>'}).join('');
     document.querySelectorAll('#tnRtaSeg button').forEach(x=>x.classList.toggle('on',+x.dataset.n===n));
     $('#tnRtaFz').classList.remove('on');
   };
-  /* Drawn on a canvas at the screen's real pixel density, on every display frame: the analysis runs ~25 times a second, the picture
-     eases between those results, so the bars move smoothly instead of in steps. */
+  const refBtn=()=>{const b=$('#tnRtaRef'),has=!!ref;b.classList.toggle('on',has);b.setAttribute('aria-pressed',has);b.textContent=has?'Clear reference':'Set reference'};
+  const setView=v=>{view=v;sv(K.v,v);root.dataset.v=v;document.querySelectorAll('#tnRtaView button').forEach(x=>x.classList.toggle('on',x.dataset.v===v))};
   const css=(name,fb)=>getComputedStyle($('#tune')).getPropertyValue(name).trim()||fb;
+  const colors=()=>({acc:css('--acc','#f0a04b'),fg:css('--fg','#fff'),mut:css('--mut','#999'),bg:css('--bg','#0b0b0d')});
+  const xLog=f=>Math.log(f/LO)/Math.log(HI/LO);
+  const FGRID=[50,100,200,500,1000,2000,5000,10000,20000];
+  const grid=(c,W,H,d,C,left)=>{
+    c.lineWidth=1;c.font=(10*d)+'px system-ui,sans-serif';c.textBaseline='bottom';c.fillStyle=C.mut;
+    for(const db of [-20,-40,-60,-80]){const y=Math.round(H*(1-pct(db)/100))+0.5;c.strokeStyle='rgba(255,255,255,.07)';c.beginPath();c.moveTo(left,y);c.lineTo(W,y);c.stroke();c.globalAlpha=.55;c.textAlign='left';c.fillText(String(db).replace('-','−'),left+3*d,y-1*d);c.globalAlpha=1}
+  };
+  /* ---- Bars ---- */
+  const drawBars=(c,W,H,d,C,mb)=>{
+    const h0=H-mb;c.save();c.translate(0,0);
+    grid(c,W,h0,d,C,0);
+    const g=(n>40?1:2)*d,bw=(W-g*(n-1))/n,gr=c.createLinearGradient(0,h0,0,0);gr.addColorStop(0,C.acc);gr.addColorStop(0.7,C.acc);gr.addColorStop(1,'#ff5a4d');
+    const rr=Math.min(bw/2,2.5*d);
+    for(let i=0;i<n;i++){
+      const x=i*(bw+g),hh=Math.max(0,h0*pct(disp[i])/100);
+      c.fillStyle='rgba(240,160,75,.07)';c.beginPath();c.roundRect(x,0,bw,h0,rr);c.fill();
+      if(hh>0.5){
+        const top=i===topBand;
+        c.fillStyle=gr;c.globalAlpha=top?1:.78;
+        if(top){c.shadowColor='#ff9a2e';c.shadowBlur=12*d}
+        c.beginPath();c.roundRect(x,h0-hh,bw,hh,[rr,rr,0,0]);c.fill();
+        c.shadowBlur=0;c.globalAlpha=1;
+      }
+      if(dispP[i]>BOT+3){const py=h0*(1-pct(dispP[i])/100);c.fillStyle=C.fg;c.globalAlpha=.9;c.fillRect(x,Math.min(h0-1.5*d,Math.max(0,py-1*d)),bw,1.5*d);c.globalAlpha=1}
+      if(ref&&ref.bars){const py=h0*(1-pct(ref.bars[i])/100);c.fillStyle='#5ad1ff';c.fillRect(x,Math.min(h0-2*d,Math.max(0,py-1*d)),bw,2*d)}
+    }
+    c.restore();
+    if(mb){c.fillStyle=C.mut;c.font=(11*d)+'px system-ui,sans-serif';c.textBaseline='top';c.textAlign='center';
+      for(const f of [20,100,500,2000,8000,20000]){let b=0;for(let i=1;i<n;i++)if(Math.abs(Math.log(lay.centers[i]/f))<Math.abs(Math.log(lay.centers[b]/f)))b=i;c.fillText(fmtF(f),(b+0.5)/n*W,h0+3*d)}}
+  };
+  /* ---- Curve ---- */
+  const path=(c,arr,W,h0,left)=>{
+    const X=i=>left+(W-left)*i/(ROWS-1),Y=i=>h0*(1-pct(arr[i])/100);
+    c.beginPath();c.moveTo(X(0),Y(0));
+    for(let i=1;i<ROWS-1;i++){const mx=(X(i)+X(i+1))/2,my=(Y(i)+Y(i+1))/2;c.quadraticCurveTo(X(i),Y(i),mx,my)}
+    c.lineTo(X(ROWS-1),Y(ROWS-1));
+  };
+  const fgrid=(c,W,H,d,C,left,labels)=>{
+    c.lineWidth=1;c.font=(10*d)+'px system-ui,sans-serif';c.fillStyle=C.mut;c.textBaseline='top';
+    for(const f of FGRID){const x=Math.round(left+(W-left)*xLog(f))+0.5;c.strokeStyle='rgba(255,255,255,.07)';c.beginPath();c.moveTo(x,0);c.lineTo(x,H);c.stroke();if(labels){c.textAlign=f===20000?'right':'center';c.fillText(fmtF(f),f===20000?x-1:x,H+3*d)}}
+  };
+  const drawCurve=(c,W,H,d,C,mb)=>{
+    const h0=H-mb;
+    grid(c,W,h0,d,C,0);fgrid(c,W,h0,d,C,0,true);
+    const gr=c.createLinearGradient(0,h0,0,0);gr.addColorStop(0,'rgba(240,160,75,.05)');gr.addColorStop(.7,'rgba(240,160,75,.4)');gr.addColorStop(1,'rgba(255,90,77,.6)');
+    path(c,dRows,W,h0,0);c.lineTo(W,h0);c.lineTo(0,h0);c.closePath();c.fillStyle=gr;c.fill();
+    path(c,dRows,W,h0,0);c.strokeStyle=C.acc;c.lineWidth=2*d;c.lineJoin='round';c.stroke();
+    path(c,dRowsP,W,h0,0);c.strokeStyle=C.fg;c.globalAlpha=.55;c.lineWidth=1*d;c.stroke();c.globalAlpha=1;
+    if(ref&&ref.rows){path(c,ref.rows,W,h0,0);c.strokeStyle='#5ad1ff';c.lineWidth=1.6*d;c.setLineDash([5*d,4*d]);c.stroke();c.setLineDash([])}
+  };
+  /* ---- Spectrogram ---- */
+  const drawSg=(c,W,H,d,C,mb,frac)=>{
+    const h0=H-mb,left=30*d,cw2=(W-left)/(COLS-1);
+    c.save();c.beginPath();c.rect(left,0,W-left,h0);c.clip();
+    c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
+    c.drawImage(sgC,left-frac*cw2,0,COLS*cw2,h0);
+    c.restore();
+    c.font=(10*d)+'px system-ui,sans-serif';c.textBaseline='middle';c.textAlign='right';c.fillStyle=C.mut;c.lineWidth=1;
+    for(const f of FGRID){const y=Math.round(h0*(1-xLog(f)))+0.5;c.strokeStyle='rgba(255,255,255,.12)';c.beginPath();c.moveTo(left,y);c.lineTo(W,y);c.stroke();c.fillText(fmtF(f),left-4*d,Math.max(6*d,Math.min(h0-6*d,y)))}
+    if(mb){c.textBaseline='top';c.textAlign='left';c.fillText('−12 s',left,h0+3*d);c.textAlign='right';c.fillText('now',W,h0+3*d)}
+  };
+  /* Drawn on a canvas at the screen's real pixel density, on every display frame: the analysis runs ~25 times a second, the picture
+     eases between those results, so everything moves smoothly instead of in steps. */
   const render=now=>{
     const w=box.clientWidth,h=box.clientHeight;if(!w||!h)return;
     const d=Math.min(3,window.devicePixelRatio||1);
     if(w!==cw||h!==ch||d!==dpr){cw=w;ch=h;dpr=d;cv.width=Math.round(w*d);cv.height=Math.round(h*d)}
     const dt=tDraw?Math.min(100,now-tDraw):16;tDraw=now;
-    const up=1-Math.exp(-dt/22),dn=1-Math.exp(-dt/70);
-    if(target)for(let i=0;i<n;i++){const t=target.bars[i],p=target.peaks[i];disp[i]+=(t-disp[i])*(t>disp[i]?up:dn);dispP[i]+=(p-dispP[i])*(p>dispP[i]?up:dn)}
-    const W=cv.width,H=cv.height,g=(n>40?1:2)*dpr,bw=(W-g*(n-1))/n,acc=css('--acc','#f0a04b'),fg=css('--fg','#fff'),mut=css('--mut','#999');
-    cx.clearRect(0,0,W,H);
-    cx.lineWidth=1;cx.font=(10*dpr)+'px system-ui,sans-serif';cx.textBaseline='bottom';cx.fillStyle=mut;
-    for(const db of [-20,-40,-60,-80]){const y=Math.round(H*(1-pct(db)/100))+0.5;cx.strokeStyle='rgba(255,255,255,.07)';cx.beginPath();cx.moveTo(0,y);cx.lineTo(W,y);cx.stroke();cx.globalAlpha=.55;cx.textAlign='left';cx.fillText(String(db).replace('-','−'),3*dpr,y-1*dpr);cx.globalAlpha=1}
-    const gr=cx.createLinearGradient(0,H,0,0);gr.addColorStop(0,acc);gr.addColorStop(0.7,acc);gr.addColorStop(1,'#ff5a4d');
-    const rr=Math.min(bw/2,2.5*dpr);
-    for(let i=0;i<n;i++){
-      const x=i*(bw+g),hh=Math.max(0,H*pct(disp[i])/100);
-      cx.fillStyle='rgba(240,160,75,.07)';cx.beginPath();cx.roundRect(x,0,bw,H,rr);cx.fill();
-      if(hh>0.5){
-        const top=i===topBand;
-        cx.fillStyle=gr;cx.globalAlpha=top?1:.78;
-        if(top){cx.shadowColor='#ff9a2e';cx.shadowBlur=12*dpr}
-        cx.beginPath();cx.roundRect(x,H-hh,bw,hh,[rr,rr,0,0]);cx.fill();
-        cx.shadowBlur=0;cx.globalAlpha=1;
-      }
-      if(dispP[i]>BOT+3){const py=H*(1-pct(dispP[i])/100);cx.fillStyle=fg;cx.globalAlpha=.9;cx.fillRect(x,Math.min(H-1.5*dpr,Math.max(0,py-1*dpr)),bw,1.5*dpr);cx.globalAlpha=1}       /* no mark on a band that has heard nothing */
+    const sp=ET.SPEEDS[speed],up=1-Math.exp(-dt/sp.up),dn=1-Math.exp(-dt/sp.dn);
+    if(target){
+      for(let i=0;i<n;i++){const t=target.bars[i],p=target.peaks[i];disp[i]+=(t-disp[i])*(t>disp[i]?up:dn);dispP[i]+=(p-dispP[i])*(p>dispP[i]?up:dn)}
+      for(let i=0;i<ROWS;i++){const t=target.rows[i],p=target.rpeaks[i];dRows[i]+=(t-dRows[i])*(t>dRows[i]?up:dn);dRowsP[i]+=(p-dRowsP[i])*(p>dRowsP[i]?up:dn)}
     }
+    const W=cv.width,H=cv.height,C=colors();
+    cx.clearRect(0,0,W,H);
+    if(view==='bars')drawBars(cx,W,H,d,C,0);
+    else if(view==='curve')drawCurve(cx,W,H,d,C,16*d);
+    else drawSg(cx,W,H,d,C,16*d,R.frozen?0:Math.max(0,Math.min(1,(now-tCol)/40)));
   };
   const bandIndex=f=>{for(let i=0;i<n;i++)if(f>=lay.lo[i]&&f<lay.hi[i])return i;return -1};
   const mark=i=>{topBand=i};
@@ -2210,22 +2309,47 @@ window.TuneRta=(()=>{
       for(let i=0;i<WIN;i++)re[i]=b[off+i]*hann[i];re.fill(0,WIN);im.fill(0);
       ET.fft(re,im,false);
       for(let k=0;k<=N/2;k++)mag[k]=Math.hypot(re[k],im[k]);
-      const o=R.push(ET.bandLevels(mag,sr,N,lay,WIN),now);
-      target={bars:Float64Array.from(o.bars),peaks:Float64Array.from(o.peaks)};
+      const o=R.push(ET.bandLevels(mag,sr,N,lay,WIN),now),o2=RF.push(ET.logRows(mag,sr,N,ROWS,WIN,LO,HI),now);
+      target={bars:Float64Array.from(o.bars),peaks:Float64Array.from(o.peaks),rows:Float64Array.from(o2.bars),rpeaks:Float64Array.from(o2.peaks)};
+      pushCol(o2.bars);tCol=now;
       if(now-tRead>150){tRead=now;readout(ET.peak(mag,sr,N,20,20000,WIN))}                  /* the number is read a few times a second, so it can be read */
     }
     render(now);
   };
   const mode=m=>{
     on=!!m;
-    if(on){R.freeze(false);R.reset();$('#tnRtaFz').classList.remove('on');$('#tnRtaFz').setAttribute('aria-pressed','false');$('#tnRtaFz').textContent='Freeze';mark(-1);target=null;disp.fill(BOT);dispP.fill(BOT);tDraw=0;$('#tnRtaF').textContent='–';$('#tnRtaN').textContent=''}
+    if(on){R.freeze(false);RF.freeze(false);R.reset();RF.reset();$('#tnRtaFz').classList.remove('on');$('#tnRtaFz').setAttribute('aria-pressed','false');$('#tnRtaFz').textContent='Freeze';mark(-1);target=null;disp.fill(BOT);dispP.fill(BOT);dRows.fill(BOT);dRowsP.fill(BOT);clearSg();tDraw=0;$('#tnRtaF').textContent='–';$('#tnRtaN').textContent=''}
   };
-  $('#tnRtaFz').onclick=()=>{const f=!R.frozen;R.freeze(f);$('#tnRtaFz').classList.toggle('on',f);$('#tnRtaFz').setAttribute('aria-pressed',f);$('#tnRtaFz').textContent=f?'Frozen':'Freeze'};
-  $('#tnRtaRs').onclick=()=>{R.reset();if(target){target.peaks=Float64Array.from(target.bars)}};
-  $('#tnRtaSeg').onclick=e=>{const b=e.target.closest('button');if(!b||+b.dataset.n===n)return;build(+b.dataset.n);try{localStorage.setItem(KEY,String(n))}catch(x){}$('#tnRtaFz').textContent='Freeze';$('#tnRtaFz').setAttribute('aria-pressed','false')};
-  build(n);
+  /* Snapshot: the current picture with a title, the date and the peak, as an image to save or share */
+  const snapshot=async()=>{
+    const C=colors(),W=1080,P=40,PW=W-2*P,PH=view==='sg'?760:640,mb=44,HD=190,FT=70,H=HD+PH+FT;
+    const cs=document.createElement('canvas');cs.width=W;cs.height=H;const c=cs.getContext('2d');
+    c.fillStyle=C.bg;c.fillRect(0,0,W,H);
+    const dd=new Date(),pad=x=>String(x).padStart(2,'0'),stamp=dd.getFullYear()+'-'+pad(dd.getMonth()+1)+'-'+pad(dd.getDate())+' '+pad(dd.getHours())+':'+pad(dd.getMinutes());
+    c.textBaseline='top';c.textAlign='left';c.fillStyle=C.fg;c.font='600 44px system-ui,sans-serif';c.fillText('EvoTune · '+({bars:'Spectrum bars',curve:'Spectrum curve',sg:'Spectrogram'})[view],P,34);
+    c.fillStyle=C.mut;c.font='28px system-ui,sans-serif';c.fillText(stamp+' · '+({slow:'Slow',med:'Medium',fast:'Fast'})[speed]+(R.frozen?' · Frozen':'')+(ref&&view!=='sg'?' · reference in blue':''),P,92);
+    c.fillStyle=C.fg;c.font='600 38px system-ui,sans-serif';c.fillText(($('#tnRtaF').textContent||'–')+'   '+($('#tnRtaN').textContent||''),P,138);
+    c.save();c.translate(P,HD);c.beginPath();c.rect(0,0,PW,PH);c.clip();
+    c.fillStyle='rgba(255,255,255,.035)';c.fillRect(0,0,PW,PH);
+    const d=2.6;
+    if(view==='bars')drawBars(c,PW,PH,d,C,mb);else if(view==='curve')drawCurve(c,PW,PH,d,C,mb);else drawSg(c,PW,PH,d,C,mb,0);
+    c.restore();
+    c.fillStyle=C.mut;c.font='24px system-ui,sans-serif';c.textBaseline='top';c.fillText('Levels in dB, 0 = full-scale sine. The phone microphone is not calibrated: use it to compare.',P,HD+PH+18);
+    const blob=await new Promise(r=>cs.toBlob(r,'image/png'));if(!blob)return false;
+    const name='evotune-'+(view==='sg'?'spectrogram':'spectrum')+'-'+stamp.replace(/[ :]/g,m=>m===' '?'_':'')+'.png',file=new File([blob],name,{type:'image/png'});
+    try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'EvoTune'});return true}}catch(e){if(e&&e.name==='AbortError')return true}
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);return true;
+  };
+  $('#tnRtaFz').onclick=()=>{const f=!R.frozen;R.freeze(f);RF.freeze(f);$('#tnRtaFz').classList.toggle('on',f);$('#tnRtaFz').setAttribute('aria-pressed',f);$('#tnRtaFz').textContent=f?'Frozen':'Freeze'};
+  $('#tnRtaRs').onclick=()=>{R.reset();RF.reset();if(target){target.peaks=Float64Array.from(target.bars);target.rpeaks=Float64Array.from(target.rows)}};
+  $('#tnRtaSeg').onclick=e=>{const b=e.target.closest('button');if(!b||+b.dataset.n===n)return;build(+b.dataset.n);sv(K.n,n);$('#tnRtaFz').textContent='Freeze';$('#tnRtaFz').setAttribute('aria-pressed','false')};
+  $('#tnRtaView').onclick=e=>{const b=e.target.closest('button');if(b)setView(b.dataset.v)};
+  $('#tnRtaSp').onclick=e=>{const b=e.target.closest('button');if(!b||!ET.SPEEDS[b.dataset.s])return;speed=b.dataset.s;sv(K.s,speed);applySpeed()};
+  $('#tnRtaRef').onclick=()=>{ref=ref?null:{bars:Float64Array.from(disp),rows:Float64Array.from(dRows)};refBtn()};
+  $('#tnRtaSnap').onclick=async()=>{const b=$('#tnRtaSnap');b.disabled=true;let ok=false;try{ok=await snapshot()}catch(e){}b.disabled=false;b.textContent=ok?'Saved ✓':'Could not save';setTimeout(()=>{b.textContent='Snapshot'},1600)};
+  build(n);setView(view);clearSg();refBtn();
   if($('#tune').dataset.mode==='rta')mode(true);
-  return {frame,mode,state:()=>R,bands:()=>n};
+  return {frame,mode,state:()=>R,bands:()=>n,view:()=>view};
 })();
 /* ===== src/app/56-tune-spl.js ===== */
 /* EvoTune: dB SPL mode. A sound level meter: the level now (A, C or Z weighting; Fast or Slow), Leq, Max, Min, Peak, a 60 second history,

@@ -574,7 +574,12 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
 #tnRtaCv{position:absolute;inset:0;width:100%;height:100%;display:block}
 #tnRtaX{position:relative;width:min(94vw,420px);height:16px;font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
 #tnRtaX span{position:absolute;top:0;transform:translateX(-50%)}
-#tnRtaFz,#tnRtaRs{background:var(--card);color:var(--fg);border:1px solid var(--ln)}
+#tnRtaFz,#tnRtaRs,#tnRtaRef,#tnRtaSnap{background:var(--card);color:var(--fg);border:1px solid var(--ln)}
+#tnRtaRef.on{background:#5ad1ff;color:#06222e;border-color:#5ad1ff}
+#tnRta[data-v=sg] #tnRtaX,#tnRta[data-v=curve] #tnRtaX{display:none}
+#tnRta:not([data-v=bars]) #tnRtaSeg{display:none}
+#tnRta[data-v=sg] #tnRtaRs,#tnRta[data-v=sg] #tnRtaRef{display:none}
+#tnRtaView button{padding-left:10px;padding-right:10px}
 #tnRtaFz.on{background:var(--acc);color:var(--bg);border-color:var(--acc)}
 #tnRtaHint{font-size:12px;color:var(--mut);text-align:center;max-width:34ch;line-height:1.4}
 
@@ -602,6 +607,7 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
 .splCb b{min-width:3.6em;text-align:center;font-size:30px;font-variant-numeric:tabular-nums}
 
 .mtSw{align-self:center}
+#tnRta[data-v=sg] #tnRtaBox{height:300px}
 </style>
 </head>
 <body>
@@ -628,10 +634,13 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
     <div id="tnRta">
       <div class="dSeg mtSw" role="group" aria-label="Meter type"><button data-go="rta" type="button" class="on">Spectrum</button><button data-go="spl" type="button">Level</button></div>
       <div id="tnRtaPk" aria-live="off"><small>Peak</small><b id="tnRtaF">–</b><span id="tnRtaN"></span></div>
+      <div class="dSeg" id="tnRtaView" role="group" aria-label="View"><button data-v="bars" type="button">Bars</button><button data-v="curve" type="button">Curve</button><button data-v="sg" type="button">Spectrogram</button></div>
       <div id="tnRtaBox" aria-hidden="true"><canvas id="tnRtaCv"></canvas></div>
       <div id="tnRtaX" aria-hidden="true"></div>
       <div class="dSeg" id="tnRtaSeg" role="group" aria-label="Number of bands"><button data-n="31" type="button">31</button><button data-n="48" type="button">48</button><button data-n="60" type="button">60</button></div>
+      <div class="dSeg" id="tnRtaSp" role="group" aria-label="Speed"><button data-s="slow" type="button">Slow</button><button data-s="med" type="button">Medium</button><button data-s="fast" type="button">Fast</button></div>
       <div class="dBtns2"><button id="tnRtaFz" class="pill alt" type="button" aria-pressed="false">Freeze</button><button id="tnRtaRs" class="pill alt" type="button">Reset peaks</button></div>
+      <div class="dBtns2"><button id="tnRtaRef" class="pill alt" type="button" aria-pressed="false">Set reference</button><button id="tnRtaSnap" class="pill alt" type="button">Snapshot</button></div>
       <div id="tnRtaHint">The phone microphone is not calibrated. Use it to compare, and to find the frequency that sticks out.</div>
     </div>
     <div id="tnSpl">

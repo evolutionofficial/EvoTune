@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { fft } from '../../src/core/fft.js';
-import { LAYOUTS, layout, bandLevels, peak, createRta } from '../../src/core/rta.js';
+import { LAYOUTS, layout, bandLevels, peak, createRta, logRows, SPEEDS } from '../../src/core/rta.js';
 
 const SR = 48000, N = 16384;
 function spectrum(freqs, amp = 0.5) {
@@ -103,4 +103,21 @@ describe('createRta', () => {
     r.reset();
     expect(r.push(flat(-90), 500).peaks[0]).toBeCloseTo(-90, 6);
   });
+});
+
+describe('fine rows (curve and spectrogram)', () => {
+  for (const f of [40, 440, 1000, 9000, 18000]) it(f + ' Hz sine lands in its row at the right level', () => {
+    const rows = logRows(spectrum([f]), SR, N, 256, N), r = argmax(rows), center = 20 * Math.pow(1000, (r + 0.5) / 256);
+    expect(Math.abs(Math.log2(center / f))).toBeLessThan(0.05);
+    expect(Math.abs(rows[r] - 20 * Math.log10(0.5))).toBeLessThan(1.5);
+  });
+  it('silence reads very low in every row', () => { const rows = logRows(new Float64Array(N / 2 + 1), SR, N, 256, N); expect(Math.max(...rows)).toBeLessThan(-100); });
+});
+
+describe('speeds', () => {
+  it('a slow display lets the bars fall more slowly than a fast one', () => {
+    const fall = (sp) => { const r = createRta({ n: 1, ...SPEEDS[sp] }); r.push([-20], 0); return r.push([-100], 500).bars[0]; };
+    expect(fall('slow')).toBeGreaterThan(fall('med')); expect(fall('med')).toBeGreaterThan(fall('fast'));
+  });
+  it('set() changes the speed of a running analyser', () => { const r = createRta({ n: 1 }); r.set(SPEEDS.slow); r.push([-20], 0); expect(r.push([-100], 1000).bars[0]).toBeGreaterThan(-35); });
 });

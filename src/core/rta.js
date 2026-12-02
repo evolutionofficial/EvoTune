@@ -50,6 +50,33 @@ export function peak(mag, sr, N, lo = 40, hi = 16000, win = N) {
   return { freq: (bk + delta) * hz, db: 20 * Math.log10(bm / (win / 4) + 1e-9) };
 }
 
+// Fine log-frequency rows for the curve and the spectrogram: `rows` rows spaced evenly on a log axis from lo to hi Hz. Each row reads the strongest
+// bin inside it (a sine reads 20*log10(A), same scale as bandLevels); rows narrower than one bin are interpolated between the two bins around them.
+export function logRows(mag, sr, N, rows, win = N, lo = 20, hi = 20000) {
+  const out = new Float64Array(rows), hz = sr / N, last = mag.length - 1, scale = win / 4, ratio = Math.pow(hi / lo, 1 / rows);
+  for (let r = 0; r < rows; r++) {
+    const f0 = lo * Math.pow(ratio, r), f1 = f0 * ratio, b0 = f0 / hz, b1 = f1 / hz;
+    let m = 0;
+    if (Math.floor(b1) <= Math.ceil(b0)) {                                    // narrower than a bin: interpolate at the middle
+      const c = Math.min(last - 1, Math.max(0, Math.sqrt(b0 * b1))), k = Math.floor(c), fr = c - k;
+      m = mag[k] * (1 - fr) + mag[k + 1] * fr;
+    } else {
+      const k0 = Math.max(1, Math.ceil(b0)), k1 = Math.min(last, Math.floor(b1));
+      for (let k = k0; k <= k1; k++) if (mag[k] > m) m = mag[k];
+    }
+    out[r] = 20 * Math.log10(m / scale + 1e-9);
+  }
+  return out;
+}
+
+// How lively the display is. fallDb / peakFall: dB per second the bars and the peak marks fall; holdMs: how long a peak mark waits; up / dn: easing
+// (milliseconds) of the drawn picture towards the new reading when it rises / falls. Slow is calm and easy to read, Fast follows every hit.
+export const SPEEDS = {
+  slow: { fallDb: 9, peakFall: 5, holdMs: 2500, up: 70, dn: 320 },
+  med: { fallDb: 24, peakFall: 12, holdMs: 1500, up: 22, dn: 70 },
+  fast: { fallDb: 80, peakFall: 30, holdMs: 800, up: 7, dn: 26 },
+};
+
 // Smoothing for the bars and the peak-hold marks. push(db, nowMs) -> { bars, peaks } (dB per band).
 //   bars  rise at once and fall at fallDb dB per second, so a short sound is still readable
 //   peaks stay where the bar was highest for holdMs, then fall at peakFall dB per second
@@ -70,6 +97,7 @@ export function createRta(opts = {}) {
       }
       return { bars, peaks };
     },
+    set(p) { Object.assign(o, p); },
     freeze(f) { frozen = !!f; if (!frozen) last = null; },
     get frozen() { return frozen; },
     reset() { peaks.set(bars); t.fill(0); },
