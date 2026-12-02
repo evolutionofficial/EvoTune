@@ -63,6 +63,22 @@ window.TuneSpl=(()=>{
     $('#tnSplBar').lastElementChild.style.left='calc('+pct(o.max).toFixed(2)+'% - 1px)';
     $('#tnSplWarn').textContent=now-o.clip<1500?'The microphone is overloaded. The real level is higher than shown.':'';
   };
+  /* dBFS: the digital level of the signal as it arrives, with no weighting and no calibration. Peak is the highest sample (held until Reset), RMS is the average power over about 0.3 s. 0 dBFS is full scale. */
+  const FS_LO=-60,fsPk=$('#tnFsPk'),fsRms=$('#tnFsRms'),fsB=document.querySelectorAll('#tnFs .fsB');
+  let fsP=-200,fsHold=-200,fsHoldAt=0,fsMax=-200,fsPw=0,fsClip=-1e9;
+  const fsPct=d=>Math.max(0,Math.min(100,(d-FS_LO)/-FS_LO*100)),fsTxt=d=>d>-90?d.toFixed(1).replace('-','\u2212'):'\u2013';
+  const fsReset=()=>{fsP=fsHold=fsMax=-200;fsPw=0;fsClip=-1e9;if(fsPk){fsPk.textContent='\u2013';fsRms.textContent='\u2013'}};
+  const fsShow=(blk,now,dt)=>{
+    if(!fsPk)return;let pk=0,ss=0;for(let i=0;i<blk.length;i++){const v=blk[i],a=v<0?-v:v;if(a>pk)pk=a;ss+=v*v}
+    const pd=pk>1e-5?20*Math.log10(pk):-200,pw=ss/blk.length;
+    fsP=Math.max(pd,fsP-0.03*dt);                                   /* the bar falls at 30 dB a second */
+    if(pd>=fsHold||now-fsHoldAt>1500){if(pd>=fsHold)fsHoldAt=now;fsHold=Math.max(pd,fsHold-0.03*dt)}   /* the marker waits 1.5 s */
+    if(pd>fsMax)fsMax=pd;if(pk>=0.999)fsClip=now;
+    fsPw+=(pw-fsPw)*(1-Math.exp(-dt/300));const rd=fsPw>1e-12?10*Math.log10(fsPw):-200;
+    fsPk.textContent=fsTxt(fsMax);fsPk.style.color=now-fsClip<1500?'#ff5a4d':'';fsRms.textContent=fsTxt(rd);
+    fsB[0].firstElementChild.style.transform='scaleX('+(1-fsPct(fsP)/100).toFixed(3)+')';
+    fsB[0].lastElementChild.style.left='calc('+fsPct(fsHold).toFixed(2)+'% - 1px)';
+    fsB[1].firstElementChild.style.transform='scaleX('+(1-fsPct(rd)/100).toFixed(3)+')'};
   const frame=(now,b,rate)=>{
     if(!on)return;
     if(!M||rate!==sr){sr=rate;mk()}
@@ -70,14 +86,15 @@ window.TuneSpl=(()=>{
     const m=Math.max(256,Math.min(b.length,dt?Math.round(dt/1000*sr):2048));
     const blk=b.subarray(b.length-m);last=M.push(blk,now);
     vuShow(V.push(blk,now));if(S.mt==='vu')drawVu(now);
+    fsShow(blk,now,dt||16);
     show(last,now);
     if(now-tHist>100){tHist=now;if(isFinite(last.db)){hist.push(Math.max(LO-5,Math.min(HI+5,last.db)));if(hist.length>HIST)hist.shift()}drawHist()}
   };
-  const mode=m=>{on=!!m;if(on){tLast=0;tHist=0;hist=[];if(M)M.reset();labels();ref=Math.round((last&&isFinite(last.db)?last.db:94)*2)/2}};
+  const mode=m=>{on=!!m;if(on){fsReset();tLast=0;tHist=0;hist=[];if(M)M.reset();labels();ref=Math.round((last&&isFinite(last.db)?last.db:94)*2)/2}};
   const setOpt=(k,v)=>{S[k]=v;save();if(M)M.set(k==='w'?'weighting':'time',v);if(k==='w'){hist=[];}labels()};
   $('#tnSplW').onclick=e=>{const b=e.target.closest('button');if(b&&b.dataset.w!==S.w)setOpt('w',b.dataset.w)};
   $('#tnSplTm').onclick=e=>{const b=e.target.closest('button');if(b&&b.dataset.t!==S.t)setOpt('t',b.dataset.t)};
-  $('#tnSplRs').onclick=()=>{if(M)M.reset();if(V)V.reset();hist=[]};
+  $('#tnSplRs').onclick=()=>{fsReset();if(M)M.reset();if(V)V.reset();hist=[]};
   $('#tnSplMt').onclick=e=>{const b=e.target.closest('button');if(b&&b.dataset.mt!==S.mt){S.mt=b.dataset.mt;save();meterUi()}};
   $('#tnVuRef').onclick=e=>{const b=e.target.closest('button');if(b){S.vr=+b.dataset.r;save();if(V){V.set('refDb',S.vr);V.reset()}meterUi()}};
   /* calibrate: enter what a reference meter reads; the offset moves so the meter shows exactly that now */
