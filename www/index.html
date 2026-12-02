@@ -755,6 +755,13 @@ html[data-meter=bars] #tune[data-mode=vocal] #tnMeter{aspect-ratio:300/110}
 #tnFs .fsB u{position:absolute;top:0;bottom:0;width:2px;background:var(--fg);text-decoration:none;left:0}
 #tnFs .fsU{font-size:10px;letter-spacing:.08em;color:var(--mut);text-align:right;margin-top:-2px}
 #tnSpl[data-meter=vu] #tnFs{display:none}
+
+/* APK update banner */
+#apkUpd{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:90;display:none;align-items:center;gap:8px;padding:10px 12px;border-radius:14px;background:var(--card);border:1px solid var(--acc);color:var(--fg);box-shadow:0 8px 24px rgba(0,0,0,.45);font-size:14px}
+#apkUpd.on{display:flex}
+#apkUpd span{flex:1;min-width:0}
+#apkUpd button{font:600 13px/1 inherit;color:var(--fg);background:transparent;border:1px solid var(--ln);border-radius:10px;padding:8px 12px}
+#apkUpd button[data-a=i]{background:var(--acc);color:var(--bg);border-color:var(--acc)}
 </style>
 </head>
 <body>
