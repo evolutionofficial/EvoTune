@@ -11,12 +11,12 @@ const rmsDb = (y) => { let s = 0; const a = Math.floor(y.length / 2); for (let i
 describe('weighting filters', () => {
   for (const sr of [48000, 44100]) {
     for (const [name, ref] of [['A', A], ['C', C]]) {
-      it(name + ' weighting follows the standard curve within 1.2 dB up to 8 kHz, and 4.5 dB at 16 kHz, at ' + sr + ' Hz', () => {
+      it(name + ' weighting follows the standard curve within 1 dB up to 16 kHz, at ' + sr + ' Hz', () => {
         const w = createWeighting(name, sr);
         for (const f of Object.keys(ref)) {
           const y = w.process(sine(+f, 0.3, sr, 1.0));
           const got = rmsDb(y) - rmsDb(sine(+f, 0.3, sr, 1.0));
-          expect(Math.abs(got - ref[f]), name + ' ' + f + ' Hz: ' + got.toFixed(2) + ' vs ' + ref[f]).toBeLessThan(+f > 10000 ? 4.5 : 1.2);   // the digital filter droops a little near the top of the range
+          expect(Math.abs(got - ref[f]), name + ' ' + f + ' Hz: ' + got.toFixed(2) + ' vs ' + ref[f]).toBeLessThan(1.0);
           w.reset();
         }
       });

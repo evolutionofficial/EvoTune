@@ -13,14 +13,21 @@ function biquad(b2, b1, b0, a1, a0, fs) {
   const A0 = c2 + a1 * c + a0, A1 = -2 * c2 + 2 * a0, A2 = c2 - a1 * c + a0;
   return { b: [B0 / A0, B1 / A0, B2 / A0], a: [A1 / A0, A2 / A0], z1: 0, z2: 0 };
 }
-// Known limit: near 16 kHz the digital curve reads up to about 4 dB lower than the analog one (3 dB at 48 kHz), where a phone hears almost nothing.
+// The bilinear transform bends the top of the curve down (4 dB too low at 16 kHz at 44.1 kHz). A small extra biquad, fitted once to the exact curve,
+// puts that right (within 0.5 dB up to 18 kHz) for the two usual sample rates; other rates keep the plain filter.
+const HF_FIX = { 44100: [1.494, 0.5276, 2.0562, 0.6285, Math.PI], 48000: [1.4406, 0.4778, 1.83, 0.4573, Math.PI] };   // gain, zero radius, zero angle, pole radius, pole angle
+function hfFix(fs) {
+  const p = HF_FIX[Math.round(fs)]; if (!p) return [];
+  const [g, r0, t0, r1, t1] = p;
+  return [{ b: [g, -2 * g * r0 * Math.cos(t0), g * r0 * r0], a: [-2 * r1 * Math.cos(t1), r1 * r1], z1: 0, z2: 0 }];
+}
 // Each corner is pre-warped (tan) so it lands where the curve puts it, which keeps the top of the range close at 44.1 and 48 kHz.
 const warp = (f, fs) => 2 * Math.PI * (fs / Math.PI) * Math.tan(Math.PI * f / fs);
 
 function sections(type, fs) {
   const w1 = warp(F1, fs), w2 = warp(F2, fs), w3 = warp(F3, fs), w4 = warp(F4, fs);
-  if (type === 'A') return [biquad(1, 0, 0, 2 * w1, w1 * w1, fs), biquad(0, 1, 0, w2 + w3, w2 * w3, fs), biquad(0, 1, 0, 2 * w4, w4 * w4, fs)];
-  if (type === 'C') return [biquad(1, 0, 0, 2 * w1, w1 * w1, fs), biquad(0, 0, 1, 2 * w4, w4 * w4, fs)];
+  if (type === 'A') return [biquad(1, 0, 0, 2 * w1, w1 * w1, fs), biquad(0, 1, 0, w2 + w3, w2 * w3, fs), biquad(0, 1, 0, 2 * w4, w4 * w4, fs), ...hfFix(fs)];
+  if (type === 'C') return [biquad(1, 0, 0, 2 * w1, w1 * w1, fs), biquad(0, 0, 1, 2 * w4, w4 * w4, fs), ...hfFix(fs)];
   return [];
 }
 function mag(secs, f, fs) {                                     // |H| of the cascade at f Hz
