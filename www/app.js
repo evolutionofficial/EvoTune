@@ -1237,7 +1237,7 @@ const EvoMic=(function(){
 })();
 /* ===== src/app/01-core.js ===== */
 /* EvoTune shell: tiny helpers, preferences, theme, views, toast. (The tuner itself lives in 5x-tune-*.js.) */
-const APP_VER='8',APP_REL='0.6'; /* APP_VER = build (cache) number; APP_REL = the version people see */
+const APP_VER='9',APP_REL='0.6'; /* APP_VER = build (cache) number; APP_REL = the version people see */
 const $=s=>document.querySelector(s);
 const E=(t,c,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!=null)e.textContent=h;return e};
 const PREF=(()=>{const o={theme:'dark',lang:'en',meter:'needle'};try{Object.assign(o,JSON.parse(localStorage.getItem('evotune.prefs')||'{}'))}catch(e){}return o})();
@@ -2236,11 +2236,13 @@ window.TuneDrum=(()=>{
 window.TuneRta=(()=>{
   const $=s=>document.querySelector(s),WIN=16384,TOP=-10,BOT=-90,ROWS=256,LO=20,HI=20000;
   let N=32768,COLS=300,TICK=40;   /* the light setting: no zero-padding, a column every 50 ms (still 12 s of history) */   /* 16384 samples of sound, zero-padded to 32768 points: smoother between bins, a finer picture at the low end */
-  const K={n:'evotune.rta.n',v:'evotune.rta.view',s:'evotune.rta.speed'};
+  const K={n:'evotune.rta.n',v:'evotune.rta.view',s:'evotune.rta.speed',t:'evotune.rta.tone'};
   const box=$('#tnRtaBox'),cv=$('#tnRtaCv'),cx=cv.getContext('2d'),axis=$('#tnRtaX'),root=$('#tnRta');
   const ls=(k,d)=>{try{return localStorage.getItem(k)||d}catch(e){return d}},sv=(k,v)=>{try{localStorage.setItem(k,String(v))}catch(e){}};
   let n=48;{const v=+ls(K.n,0);if(ET.LAYOUTS.includes(v))n=v}
   let view=ls(K.v,'bars');if(!['bars','curve','sg'].includes(view))view='bars';
+  let tone=ls(K.t,'mu');if(tone!=='mu'&&tone!=='raw')tone='mu';   /* mu: musical (+4.5 dB per octave, smoothed), raw: as measured */
+  let tB=new Float64Array(0);const tR=new Float64Array(ROWS),TILT=4.5,SM=1/6;let ker=[1];
   let speed=ls(K.s,'med');if(!ET.SPEEDS[speed])speed='med';
   let lay,R,RF=ET.createRta({n:ROWS}),topBand=-1,disp=new Float64Array(0),dispP=new Float64Array(0),dRows=new Float64Array(ROWS).fill(BOT),dRowsP=new Float64Array(ROWS).fill(BOT),target=null,tDraw=0,cw=0,ch=0,dpr=1,ref=null;
   const hann=new Float64Array(WIN);let re,im,mag;
@@ -2263,14 +2265,23 @@ window.TuneRta=(()=>{
   if(window.TunePerf)window.TunePerf.on(()=>setup());
   const pushCol=rows=>{
     for(let y=0;y<ROWS;y++){const o=y*COLS*4;sgD.copyWithin(o,o+4,o+COLS*4)}
-    for(let r=0;r<ROWS;r++){const t=Math.round(pct(rows[r])*2.55)*3,o=((ROWS-1-r)*COLS+COLS-1)*4;sgD[o]=LUT[t];sgD[o+1]=LUT[t+1];sgD[o+2]=LUT[t+2];sgD[o+3]=255}
+    for(let r=0;r<ROWS;r++){const t=Math.round(pct(rows[r]+tR[r])*2.55)*3,o=((ROWS-1-r)*COLS+COLS-1)*4;sgD[o]=LUT[t];sgD[o+1]=LUT[t+1];sgD[o+2]=LUT[t+2];sgD[o+3]=255}
     sgX.putImageData(sgI,0,0);
   };
   const applySpeed=()=>{R.set(ET.SPEEDS[speed]);RF.set(ET.SPEEDS[speed]);document.querySelectorAll('#tnRtaSp button').forEach(x=>x.classList.toggle('on',x.dataset.s===speed))};
+  /* Musical view. A flat spectrum of a real mix falls ~4.5 dB per octave, so bars, curves and the spectrogram are tilted by +4.5 dB/octave around 1 kHz
+     (a mix then looks level, like pink noise does) and the curve is smoothed over a sixth of an octave in power, so the picture follows what the ear groups together. */
+  const setTone=()=>{const mu=tone==='mu';
+    for(let r=0;r<ROWS;r++)tR[r]=mu?TILT*Math.log2(LO*Math.pow(HI/LO,(r+.5)/ROWS)/1000):0;
+    tB=new Float64Array(n);if(lay)for(let i=0;i<n;i++)tB[i]=mu?TILT*Math.log2(lay.centers[i]/1000):0;
+    const sg=SM*ROWS/Math.log2(HI/LO)>0?(ROWS/Math.log2(HI/LO))*SM/2.355:0,hw=mu?Math.ceil(sg*3):0;ker=[];for(let j=-hw;j<=hw;j++)ker.push(Math.exp(-0.5*j*j/(sg*sg||1)));
+    document.querySelectorAll('#tnRtaTn button').forEach(x=>x.classList.toggle('on',x.dataset.t===tone))};
+  const smoothRows=a=>{if(ker.length<2)return a;const hw=(ker.length-1)>>1,o=new Float64Array(ROWS),p=new Float64Array(ROWS);for(let i=0;i<ROWS;i++)p[i]=Math.pow(10,a[i]/10);
+    for(let i=0;i<ROWS;i++){let s=0,w=0;for(let j=-hw;j<=hw;j++){const k=i+j;if(k<0||k>=ROWS)continue;s+=p[k]*ker[j+hw];w+=ker[j+hw]}o[i]=10*Math.log10(s/w+1e-12)}return o};
   /* (re)build for n bands: the same span, finer or coarser */
   const build=k=>{
     n=k;lay=ET.layout(n);R=ET.createRta({n});applySpeed();ref&&(ref.bars=null);refBtn();
-    disp=new Float64Array(n).fill(BOT);dispP=new Float64Array(n).fill(BOT);target=null;topBand=-1;
+    disp=new Float64Array(n).fill(BOT);dispP=new Float64Array(n).fill(BOT);target=null;topBand=-1;setTone();
     const lab=BGRID.map(f=>[f,fmtF(f)]);
     axis.innerHTML=lab.map(([f,t])=>{let b=0;for(let i=1;i<n;i++)if(Math.abs(Math.log(lay.centers[i]/f))<Math.abs(Math.log(lay.centers[b]/f)))b=i;return '<span style="left:'+((b+0.5)/n*100).toFixed(2)+'%">'+t+'</span>'}).join('');
     document.querySelectorAll('#tnRtaSeg button').forEach(x=>x.classList.toggle('on',+x.dataset.n===n));
@@ -2293,7 +2304,7 @@ window.TuneRta=(()=>{
     const g=(n>40?1:2)*d,bw=(W-g*(n-1))/n,gr=c.createLinearGradient(0,h0,0,0);gr.addColorStop(0,C.acc);gr.addColorStop(0.7,C.acc);gr.addColorStop(1,'#ff5a4d');
     const rr=Math.min(bw/2,2.5*d);
     for(let i=0;i<n;i++){
-      const x=i*(bw+g),hh=Math.max(0,h0*pct(disp[i])/100);
+      const x=i*(bw+g),hh=Math.max(0,h0*pct(disp[i]+tB[i])/100);
       c.fillStyle='rgba(240,160,75,.07)';c.beginPath();c.roundRect(x,0,bw,h0,rr);c.fill();
       if(hh>0.5){
         const top=i===topBand;
@@ -2302,8 +2313,8 @@ window.TuneRta=(()=>{
         c.beginPath();c.roundRect(x,h0-hh,bw,hh,[rr,rr,0,0]);c.fill();
         c.shadowBlur=0;c.globalAlpha=1;
       }
-      if(dispP[i]>BOT+3){const py=h0*(1-pct(dispP[i])/100);c.fillStyle=C.fg;c.globalAlpha=.9;c.fillRect(x,Math.min(h0-1.5*d,Math.max(0,py-1*d)),bw,1.5*d);c.globalAlpha=1}
-      if(ref&&ref.bars){const py=h0*(1-pct(ref.bars[i])/100);c.fillStyle='#5ad1ff';c.fillRect(x,Math.min(h0-2*d,Math.max(0,py-1*d)),bw,2*d)}
+      if(dispP[i]>BOT+3){const py=h0*(1-pct(dispP[i]+tB[i])/100);c.fillStyle=C.fg;c.globalAlpha=.9;c.fillRect(x,Math.min(h0-1.5*d,Math.max(0,py-1*d)),bw,1.5*d);c.globalAlpha=1}
+      if(ref&&ref.bars){const py=h0*(1-pct(ref.bars[i]+tB[i])/100);c.fillStyle='#5ad1ff';c.fillRect(x,Math.min(h0-2*d,Math.max(0,py-1*d)),bw,2*d)}
     }
     c.restore();
     if(mb){c.fillStyle=C.mut;c.font=(11*d)+'px system-ui,sans-serif';c.textBaseline='top';c.textAlign='center';
@@ -2311,7 +2322,7 @@ window.TuneRta=(()=>{
   };
   /* ---- Curve ---- */
   const path=(c,arr,W,h0,left)=>{
-    const X=i=>left+(W-left)*i/(ROWS-1),Y=i=>h0*(1-pct(arr[i])/100);
+    const X=i=>left+(W-left)*i/(ROWS-1),Y=i=>h0*(1-pct(arr[i]+tR[i])/100);
     c.beginPath();c.moveTo(X(0),Y(0));
     for(let i=1;i<ROWS-1;i++){const mx=(X(i)+X(i+1))/2,my=(Y(i)+Y(i+1))/2;c.quadraticCurveTo(X(i),Y(i),mx,my)}
     c.lineTo(X(ROWS-1),Y(ROWS-1));
@@ -2375,7 +2386,7 @@ window.TuneRta=(()=>{
       for(let i=0;i<WIN;i++)re[i]=b[off+i]*hann[i];re.fill(0,WIN);im.fill(0);
       ET.fft(re,im,false);
       for(let k=0;k<=N/2;k++)mag[k]=Math.sqrt(re[k]*re[k]+im[k]*im[k]);
-      const o=R.push(ET.bandLevels(mag,sr,N,lay,WIN),now),o2=RF.push(ET.logRows(mag,sr,N,ROWS,WIN,LO,HI),now);
+      const o=R.push(ET.bandLevels(mag,sr,N,lay,WIN),now),o2=RF.push(smoothRows(ET.logRows(mag,sr,N,ROWS,WIN,LO,HI)),now);
       target={bars:Float64Array.from(o.bars),peaks:Float64Array.from(o.peaks),rows:Float64Array.from(o2.bars),rpeaks:Float64Array.from(o2.peaks)};
       pushCol(o2.bars);tCol=now;
       if(now-tRead>150){tRead=now;readout(ET.peak(mag,sr,N,20,20000,WIN))}                  /* the number is read a few times a second, so it can be read */
@@ -2410,6 +2421,7 @@ window.TuneRta=(()=>{
   $('#tnRtaRs').onclick=()=>{R.reset();RF.reset();if(target){target.peaks=Float64Array.from(target.bars);target.rpeaks=Float64Array.from(target.rows)}};
   $('#tnRtaSeg').onclick=e=>{const b=e.target.closest('button');if(!b||+b.dataset.n===n)return;build(+b.dataset.n);sv(K.n,n);$('#tnRtaFz').textContent='Freeze';$('#tnRtaFz').setAttribute('aria-pressed','false')};
   $('#tnRtaView').onclick=e=>{const b=e.target.closest('button');if(b)setView(b.dataset.v)};
+  $('#tnRtaTn').onclick=e=>{const b=e.target.closest('button');if(!b||b.dataset.t===tone)return;tone=b.dataset.t;sv(K.t,tone);setTone();target=null;disp.fill(BOT);dispP.fill(BOT);dRows.fill(BOT);dRowsP.fill(BOT);if(ref)ref=null,refBtn();clearSg()};
   $('#tnRtaSp').onclick=e=>{const b=e.target.closest('button');if(!b||!ET.SPEEDS[b.dataset.s])return;speed=b.dataset.s;sv(K.s,speed);applySpeed()};
   $('#tnRtaRef').onclick=()=>{ref=ref?null:{bars:Float64Array.from(disp),rows:Float64Array.from(dRows)};refBtn()};
   $('#tnRtaSnap').onclick=async()=>{const b=$('#tnRtaSnap');b.disabled=true;let ok=false;try{ok=await snapshot()}catch(e){}b.disabled=false;b.textContent=ok?'Saved ✓':'Could not save';setTimeout(()=>{b.textContent='Snapshot'},1600)};
