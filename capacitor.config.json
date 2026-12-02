@@ -1,0 +1,7 @@
+{
+  "appId": "com.evolutiondigital.evotune",
+  "appName": "EvoTune",
+  "webDir": "www",
+  "backgroundColor": "#15110e",
+  "android": { "allowMixedContent": false }
+}

@@ -1,0 +1,94 @@
+name: Android APK
+
+# Builds the EvoTune Android APK (Capacitor wrapper around www/) and publishes it as a build artifact
+# and as the rolling GitHub Release "android-latest".
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'www/**', 'android/**', 'capacitor.config.json', 'package.json', '.github/workflows/android-apk.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+
+      # Signing key. Optional repo secrets keep the same key on every build, so a new APK installs over the old one:
+      #   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+      # Without them a throw-away key is made for this run (then uninstall the old app before installing a new APK).
+      - name: Prepare signing key
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KS="$RUNNER_TEMP/evotune.jks"
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$KS"
+            ALIAS="$KS_ALIAS"; SPASS="$KS_PASS"; KPASS="${KEY_PASS:-$KS_PASS}"
+            echo "SIGNING=persistent" >> "$GITHUB_ENV"
+          else
+            ALIAS=evotune; SPASS=evotune-ci; KPASS=evotune-ci
+            keytool -genkeypair -v -keystore "$KS" -storepass "$SPASS" -keypass "$KPASS" -alias "$ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=EvoTune, O=Evolution Digital Studio"
+            echo "SIGNING=temporary" >> "$GITHUB_ENV"
+          fi
+          {
+            echo "KEYSTORE_PATH=$KS"
+            echo "KEYSTORE_PASSWORD=$SPASS"
+            echo "KEY_ALIAS=$ALIAS"
+            echo "KEY_PASSWORD=$KPASS"
+          } >> "$GITHUB_ENV"
+
+      - name: Sync web assets into the Android project
+        run: npx cap sync android
+
+      - name: Build release APK
+        working-directory: android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.0.${{ github.run_number }}
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Name the APK
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/release/app-release.apk out/EvoTune.apk
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EvoTune-apk
+          path: out/EvoTune.apk
+
+      - name: Publish rolling release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete android-latest --cleanup-tag --yes 2>/dev/null || true
+          gh release create android-latest out/EvoTune.apk --target "$GITHUB_SHA" \
+            --title "EvoTune Android (build ${{ github.run_number }})" \
+            --notes "Debug-free release APK, signing: $SIGNING. Install by opening this file on the phone (allow installs from this source)."

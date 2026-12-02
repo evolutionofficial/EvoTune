@@ -9,6 +9,10 @@
     "deploy": "node tools/build.mjs && wrangler deploy"
   },
   "devDependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
     "playwright": "^1.50.0",
     "wrangler": "^4.0.0"
   },
